@@ -6,6 +6,16 @@
     windows_subsystem = "windows"
 )]
 
+#[cfg(all(
+    feature = "diagnostic-release-profile",
+    any(
+        feature = "device-write-operations",
+        feature = "qualified-flash",
+        feature = "legacy-backends"
+    )
+))]
+compile_error!("CRITICAL_SECURITY_VIOLATION: diagnostic release cannot enable device write, qualified flash, or legacy backends");
+
 #[cfg(any(feature = "legacy-backends", feature = "qualified-flash"))]
 use std::process::{Command, Stdio};
 #[cfg(feature = "legacy-backends")]
