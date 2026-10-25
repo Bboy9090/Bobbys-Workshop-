@@ -23,7 +23,7 @@ codesign \
   --deep \
   --options runtime \
   --timestamp \
-  --entitlements src-tauri/entitlements.mac.plist \
+  --entitlements src-tauri/entitlements.readonly.mac.plist \
   --sign "$IDENTITY" \
   "$OUTPUT_APP"
 

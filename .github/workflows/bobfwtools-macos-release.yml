@@ -119,7 +119,7 @@ jobs:
           set -euo pipefail
           APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools.app"
 
-          codesign             --force             --deep             --options runtime             --timestamp             --entitlements src-tauri/entitlements.mac.plist             --sign "$MACOS_SIGNING_IDENTITY"             "$APP"
+          codesign             --force             --deep             --options runtime             --timestamp             --entitlements src-tauri/entitlements.readonly.mac.plist             --sign "$MACOS_SIGNING_IDENTITY"             "$APP"
 
           codesign --verify --deep --strict --verbose=2 "$APP"
           DETAILS="$(codesign -dv --verbose=4 "$APP" 2>&1)"

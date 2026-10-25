@@ -30,7 +30,7 @@ jobs:
           targets: aarch64-apple-darwin,x86_64-apple-darwin
 
       - name: Validate macOS entitlements
-        run: plutil -lint src-tauri/entitlements.mac.plist
+        run: plutil -lint src-tauri/entitlements.readonly.mac.plist
 
       - name: Production reality gate
         run: npm run verify:reality

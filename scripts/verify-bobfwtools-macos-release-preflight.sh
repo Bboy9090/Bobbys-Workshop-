@@ -5,7 +5,7 @@ APP_PATH="${1:-src-tauri/target/universal-apple-darwin/release/bundle/macos/BobF
 EXPECTED_SOURCE_SHA="${2:-${GITHUB_SHA:-}}"
 BIN="$APP_PATH/Contents/MacOS/bobfwtools"
 PLIST="$APP_PATH/Contents/Info.plist"
-ENTITLEMENTS="src-tauri/entitlements.mac.plist"
+ENTITLEMENTS="src-tauri/entitlements.readonly.mac.plist"
 
 fail() {
   echo "BobFWTools macOS signed-release preflight failed: $*" >&2
