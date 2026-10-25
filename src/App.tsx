@@ -1,3 +1,5 @@
+import { invoke } from '@tauri-apps/api/core';
+import { FeatureGate } from './components/Guard/FeatureGate';
 import { WorkflowControlPanel } from './components/WorkflowControlPanel';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
@@ -94,6 +96,20 @@ export default function App() {
   const [recoveryJob, setRecoveryJob] = useState<RecoveryJob | null>(null);
   const [recoveryBusy, setRecoveryBusy] = useState(false);
   const nativeRuntime = useMemo(() => isTauriRuntime(), []);
+  const [registeredCommands, setRegisteredCommands] = useState<string[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    if (!nativeRuntime) return;
+    invoke<string[]>('tauri_get_registered_commands')
+      .then((commands) => { if (!cancelled) setRegisteredCommands(commands); })
+      .catch(() => { if (!cancelled) setRegisteredCommands([]); });
+    return () => { cancelled = true; };
+  }, [nativeRuntime]);
+  const hasCommand = useCallback((command: string) => registeredCommands?.includes(command) === true, [registeredCommands]);
+
+  const androidUsbDevices = useMemo(() => usbDevices.filter((device) => device.platformHint.startsWith('android-')), [usbDevices]);
+  const otherUsbDevices = useMemo(() => usbDevices.filter((device) => !device.platformHint.startsWith('android-')), [usbDevices]);
+
   const filteredPackages = useMemo(() => {
     const q = packageQuery.trim().toLowerCase();
     return q ? adbPackages.filter((pkg) => pkg.packageName.toLowerCase().includes(q)) : adbPackages;
@@ -116,11 +132,11 @@ export default function App() {
     try {
       const hello = await frontendBackendHandshake();
       setHandshake(hello);
-      const devices = await getNativeUsbDevices();
+      const devices = hasCommand('bootforgeusb_scan') ? await getNativeUsbDevices() : [];
       setUsbDevices(devices);
 
       try {
-        const recovery = await scanRecoveryCandidates();
+        const recovery = hasCommand('bootforge_recovery_scan') ? await scanRecoveryCandidates() : [];
         setRecoveryCandidates(recovery);
         if (!selectedRecoveryUid && recovery.length) {
           setSelectedRecoveryUid(recovery[0].deviceUid);
@@ -133,7 +149,7 @@ export default function App() {
         setRecoveryCandidates([]);
       }
 
-      const adb = await scanAdbDevices();
+      const adb = hasCommand('adb_scan') ? await scanAdbDevices() : [];
       setAdbDevices(adb);
       if (!adbSelectedSerial && adb.length) {
         setAdbSelectedSerial(adb[0].serial);
@@ -141,12 +157,12 @@ export default function App() {
         setAdbSelectedSerial(adb[0]?.serial ?? null);
       }
 
-      const mtpStatus = await getMtpStatus();
+      const mtpStatus = hasCommand('mtp_status') ? await getMtpStatus() : null;
       setMtp(mtpStatus);
 
-      const matrix = await getWorkflowCapabilities();
+      const matrix = hasCommand('workflow_capabilities') ? await getWorkflowCapabilities() : null;
       setCapabilities(matrix);
-      await refreshJobs();
+      if (hasCommand('workflow_job_list')) await refreshJobs();
 
       if (mtpStatus?.storages.length) {
         const safeIndex = Math.min(storageIndex, mtpStatus.storages.length - 1);
@@ -166,9 +182,10 @@ export default function App() {
     } finally {
       setRefreshing(false);
     }
-  }, [storageIndex, mtpPath, transferBusy, adbSelectedSerial, selectedRecoveryUid, refreshJobs]);
+  }, [storageIndex, mtpPath, transferBusy, adbSelectedSerial, selectedRecoveryUid, refreshJobs, hasCommand]);
 
   const retryJob = async (id: string) => {
+    if (!hasCommand('workflow_job_retry')) return;
     if (transferBusy) return;
     setTransferBusy(true);
     setNativeError(null);
@@ -237,6 +254,7 @@ export default function App() {
   };
 
   const uploadFile = async () => {
+    if (!hasCommand('mtp_upload_path')) return;
     if (!mtp || transferBusy) return;
     const source = await chooseUploadSource();
     if (!source) return;
@@ -256,6 +274,7 @@ export default function App() {
   };
 
   const downloadFile = async (object: MtpBrowserObject) => {
+    if (!hasCommand('mtp_download_path')) return;
     if (object.isFolder || transferBusy) return;
     const destination = await chooseDownloadDestination(object.filename || 'android-file');
     if (!destination) return;
@@ -274,6 +293,7 @@ export default function App() {
   };
 
   const runOneClickAdb = async () => {
+    if (!hasCommand('adb_prepare')) return;
     if (transferBusy) return;
     setTransferBusy(true);
     setNativeError(null);
@@ -305,6 +325,8 @@ export default function App() {
   const runSimpleAdbAction = async (
     action: 'network' | 'factory-reset-settings' | 'install-apk' | 'reboot-normal' | 'reboot-recovery' | 'reboot-bootloader' | 'reboot-download',
   ) => {
+    const command = action === 'network' ? 'adb_open_network_settings' : action === 'factory-reset-settings' ? 'adb_open_factory_reset_settings' : action === 'install-apk' ? 'adb_install_apk' : 'adb_reboot_mode';
+    if (!hasCommand(command)) return;
     if (!adbSelectedSerial || transferBusy) return;
     setTransferBusy(true);
     setNativeError(null);
@@ -338,6 +360,7 @@ export default function App() {
   };
 
   const refreshPackages = async () => {
+    if (!hasCommand('adb_list_user_packages')) return;
     if (!adbSelectedSerial || transferBusy) return;
     setTransferBusy(true);
     setNativeError(null);
@@ -355,7 +378,7 @@ export default function App() {
     packageName: string,
     action: 'enable' | 'disable-user' | 'clear-data' | 'uninstall-user',
   ) => {
-    if (!adbSelectedSerial || transferBusy || packageBusy) return;
+    if (!hasCommand('adb_package_action') || !adbSelectedSerial || transferBusy || packageBusy) return;
     if (
       (action === 'clear-data' || action === 'uninstall-user') &&
       !window.confirm(
@@ -413,6 +436,7 @@ export default function App() {
   };
 
   const runAdbScreenshot = async () => {
+    if (!hasCommand('adb_screenshot')) return;
     if (!adbSelectedSerial || transferBusy) return;
     setTransferBusy(true);
     setNativeError(null);
@@ -529,7 +553,7 @@ export default function App() {
             {nativeRuntime ? 'Native desktop core' : 'Browser preview'}
           </span>
           <span className={`text-xs ${handshake?.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}>
-            {handshake?.status === 'ready' ? `Handshake · ${handshake.correlation_id}` : 'Handshake pending'}
+            {handshake?.status === 'ready' ? 'Core connected' : 'Handshake pending'}
           </span>
           {transferBusy && <span className="text-xs text-cyan-300">Transfer running…</span>}
           <button
@@ -579,7 +603,7 @@ export default function App() {
             </div>
           )}
 
-          {(adbDevices.length > 0 || usbDevices.length > 0) && (
+          {(adbDevices.length > 0 || androidUsbDevices.length > 0) && (
             <section className="mb-4 rounded-lg border border-emerald-900/70 bg-emerald-950/10 p-5">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
@@ -589,7 +613,7 @@ export default function App() {
                   </p>
                 </div>
                 <span className="rounded bg-slate-900 px-2 py-1 text-xs text-slate-400">
-                  {adbDevices.length + usbDevices.length} device signal{adbDevices.length + usbDevices.length === 1 ? '' : 's'} found
+                  {adbDevices.length + androidUsbDevices.length} device signal{adbDevices.length + androidUsbDevices.length === 1 ? '' : 's'} found
                 </span>
               </div>
               <div className="mt-4 grid gap-3 sm:grid-cols-2">
@@ -614,21 +638,21 @@ export default function App() {
                     </button>
                   );
                 })}
-                {usbDevices.map((device) => (
+                {androidUsbDevices.map((device) => (
                   <div key={`usb-${device.deviceUid}`} className="rounded border border-slate-800 bg-slate-950/60 p-4">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-medium text-white">{device.productName || device.manufacturer || 'Detected USB phone/device'}</span>
                       <span className="text-xs text-cyan-300">Detected</span>
                     </div>
                     <div className="mt-2 text-xs text-slate-300">{device.platformHint} · {device.mode}</div>
-                    <div className="mt-1 text-xs text-slate-500">This connection is available for matching recovery and firmware workflows.</div>
+                    <div className="mt-1 text-xs text-slate-500">USB detected. Advanced actions require verified support and authorization.</div>
                   </div>
                 ))}
               </div>
             </section>
           )}
 
-          {nativeRuntime && (
+          {nativeRuntime && adbDevices.length > 0 && (
             <div className="mb-4">
               <WorkflowControlPanel targetSerial={adbSelectedSerial} />
             </div>
@@ -860,6 +884,8 @@ export default function App() {
             )}
           </section>
 
+          {hasCommand('bootforge_recovery_scan') && (
+          <FeatureGate requiredCommand="bootforge_recovery_scan" registeredCommands={registeredCommands}>
           <section className="mb-4 rounded-lg border border-orange-900/60 bg-orange-950/10 p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
@@ -1127,6 +1153,8 @@ export default function App() {
               FRP/security bypasses, and equivalent lock circumvention are not execution paths in this engine.
             </div>
           </section>
+          </FeatureGate>
+          )}
 
           <section className="mb-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1162,7 +1190,7 @@ export default function App() {
                       <div className="min-w-0 flex-1 break-all font-mono text-xs text-slate-200">{pkg.packageName}</div>
                       <button
                         type="button"
-                        disabled={!!packageBusy}
+                        disabled={!hasCommand('adb_package_action') || (!!packageBusy)}
                         onClick={() => void packageAction(pkg.packageName, 'enable')}
                         className="rounded border border-slate-700 px-2 py-1 text-[11px] text-emerald-300 disabled:opacity-40 hover:bg-slate-800"
                       >
@@ -1170,7 +1198,7 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        disabled={!!packageBusy}
+                        disabled={!hasCommand('adb_package_action') || (!!packageBusy)}
                         onClick={() => void packageAction(pkg.packageName, 'disable-user')}
                         className="rounded border border-slate-700 px-2 py-1 text-[11px] text-amber-300 disabled:opacity-40 hover:bg-slate-800"
                       >
@@ -1178,7 +1206,7 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        disabled={!!packageBusy}
+                        disabled={!hasCommand('adb_package_action') || (!!packageBusy)}
                         onClick={() => void packageAction(pkg.packageName, 'clear-data')}
                         className="rounded border border-slate-700 px-2 py-1 text-[11px] text-orange-300 disabled:opacity-40 hover:bg-slate-800"
                       >
@@ -1186,7 +1214,7 @@ export default function App() {
                       </button>
                       <button
                         type="button"
-                        disabled={!!packageBusy}
+                        disabled={!hasCommand('adb_package_action') || (!!packageBusy)}
                         onClick={() => void packageAction(pkg.packageName, 'uninstall-user')}
                         className="rounded border border-red-900 px-2 py-1 text-[11px] text-red-300 disabled:opacity-40 hover:bg-red-950/40"
                       >
@@ -1250,7 +1278,7 @@ export default function App() {
                     {job.state === 'failed' && (
                       <button
                         type="button"
-                        disabled={transferBusy}
+                        disabled={!hasCommand('workflow_job_retry') || (transferBusy)}
                         onClick={() => void retryJob(job.id)}
                         className="rounded border border-slate-700 px-2 py-1 text-[11px] text-slate-300 disabled:opacity-40 hover:bg-slate-800"
                       >
@@ -1361,7 +1389,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => void uploadFile()}
-                      disabled={transferBusy}
+                      disabled={!hasCommand('mtp_upload_path') || (transferBusy)}
                       className="rounded bg-cyan-700 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 hover:bg-cyan-600"
                     >
                       Upload Mac file here
@@ -1406,7 +1434,7 @@ export default function App() {
                             ) : (
                               <button
                                 type="button"
-                                disabled={transferBusy}
+                                disabled={!hasCommand('mtp_download_path') || (transferBusy)}
                                 onClick={() => void downloadFile(object)}
                                 className="rounded border border-slate-700 px-2 py-1 text-xs text-slate-300 disabled:opacity-50 hover:bg-slate-800"
                               >
@@ -1518,7 +1546,7 @@ export default function App() {
                 <div className="mt-4 grid gap-2 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                   <button
                     type="button"
-                    disabled={transferBusy}
+                    disabled={!hasCommand('adb_prepare') || (transferBusy)}
                     onClick={() => void runOneClickAdb()}
                     className="rounded bg-cyan-700 px-3 py-2 text-xs font-medium text-white disabled:opacity-40 hover:bg-cyan-600"
                   >
@@ -1553,7 +1581,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized}
+                    disabled={!hasCommand('adb_screenshot') || (transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized)}
                     onClick={() => void runAdbScreenshot()}
                     className="rounded bg-violet-700 px-3 py-2 text-xs font-medium text-white disabled:opacity-40 hover:bg-violet-600"
                   >
@@ -1561,7 +1589,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized}
+                    disabled={!hasCommand('adb_open_network_settings') || (transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized)}
                     onClick={() => void runSimpleAdbAction('network')}
                     className="rounded bg-slate-700 px-3 py-2 text-xs font-medium text-white disabled:opacity-40 hover:bg-slate-600"
                   >
@@ -1569,7 +1597,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized}
+                    disabled={!hasCommand('adb_open_factory_reset_settings') || (transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized)}
                     onClick={() => void runSimpleAdbAction('factory-reset-settings')}
                     className="rounded bg-amber-700 px-3 py-2 text-xs font-medium text-white disabled:opacity-40 hover:bg-amber-600"
                   >
@@ -1577,7 +1605,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized}
+                    disabled={!hasCommand('adb_install_apk') || (transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized)}
                     onClick={() => void runSimpleAdbAction('install-apk')}
                     className="rounded bg-slate-700 px-3 py-2 text-xs font-medium text-white disabled:opacity-40 hover:bg-slate-600"
                   >
@@ -1585,7 +1613,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized}
+                    disabled={!hasCommand('adb_reboot_mode') || (transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized)}
                     onClick={() => void runSimpleAdbAction('reboot-normal')}
                     className="rounded bg-slate-700 px-3 py-2 text-xs font-medium text-white disabled:opacity-40 hover:bg-slate-600"
                   >
@@ -1593,7 +1621,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized}
+                    disabled={!hasCommand('adb_reboot_mode') || (transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized)}
                     onClick={() => void runSimpleAdbAction('reboot-recovery')}
                     className="rounded bg-slate-700 px-3 py-2 text-xs font-medium text-white disabled:opacity-40 hover:bg-slate-600"
                   >
@@ -1601,7 +1629,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized}
+                    disabled={!hasCommand('adb_reboot_mode') || (transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized)}
                     onClick={() => void runSimpleAdbAction('reboot-bootloader')}
                     className="rounded bg-slate-700 px-3 py-2 text-xs font-medium text-white disabled:opacity-40 hover:bg-slate-600"
                   >
@@ -1609,7 +1637,7 @@ export default function App() {
                   </button>
                   <button
                     type="button"
-                    disabled={transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized}
+                    disabled={!hasCommand('adb_reboot_mode') || (transferBusy || !adbDevices.find((device) => device.serial === adbSelectedSerial)?.authorized)}
                     onClick={() => void runSimpleAdbAction('reboot-download')}
                     className="rounded bg-slate-700 px-3 py-2 text-xs font-medium text-white disabled:opacity-40 hover:bg-slate-600"
                   >
