@@ -1,0 +1,17 @@
+{
+  "ok": true,
+  "app": "Bobby's Workshop (BobFWTools Studio)",
+  "slug": "bobbys-workshop",
+  "os": "windows",
+  "html_bytes": 1546,
+  "icon_bundled": true,
+  "splash_bundled": true,
+  "health": {
+    "app": "Bobby's Workshop (BobFWTools Studio)",
+    "native_bridge": true,
+    "ok": true,
+    "real_bundle": true,
+    "spa_dir": "C:\\Users\\hareb\\Desktop\\Bobbys-Apps\\Bobbys-Workshop-\\dist"
+  },
+  "verified_at": "2026-11-28T21:03:17.533709+00:00"
+}
