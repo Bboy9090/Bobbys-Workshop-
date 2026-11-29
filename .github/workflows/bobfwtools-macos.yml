@@ -56,6 +56,11 @@ jobs:
       - name: Run BootForge USB tests
         run: cargo test --manifest-path libs/bootforgeusb/Cargo.toml
 
+      - name: Verify diagnostic generation and fault regression gates
+        run: |
+          cargo test --manifest-path src-tauri/Cargo.toml --features diagnostic-release-profile registry_integration_tests
+          cargo test --manifest-path src-tauri/Cargo.toml --features diagnostic-release-profile fault_injection::tests
+
       - name: Build universal BobFWTools.app
         run: npm run tauri:build:macos:ci
 

@@ -42,10 +42,12 @@ mod engine;
 mod workflow_capabilities;
 mod diagnostics;
 mod detection_state;
+mod samsung_pit_simulation;
 #[cfg(test)]
 mod read_only_extractor;
 #[cfg(test)]
 mod fault_injection;
+mod logcat_stream;
 mod workflow_jobs;
 #[cfg(feature = "legacy-backends")]
 use python_backend::{launch_python_backend, shutdown_python_backend};
@@ -1549,6 +1551,8 @@ fn tauri_get_registered_commands() -> Vec<&'static str> {
         "adb_scan",
         "adb_device_info",
         "adb_logcat_snapshot",
+        "start_bounded_logcat_stream",
+        "stop_bounded_logcat_stream",
         "adb_battery_info",
         "adb_list_user_packages",
         "mtp_status",
@@ -1556,6 +1560,7 @@ fn tauri_get_registered_commands() -> Vec<&'static str> {
         "mtp_list_directory",
         "diagnose_phone",
         "usb_cable_doctor",
+        "simulate_samsung_pit_query",
         "tauri_get_registered_commands",
     ];
     #[cfg(feature = "device-write-operations")]
@@ -1588,6 +1593,8 @@ fn tauri_get_registered_commands() -> Vec<&'static str> {
         "adb_scan",
         "adb_device_info",
         "adb_logcat_snapshot",
+        "start_bounded_logcat_stream",
+        "stop_bounded_logcat_stream",
         "adb_screenshot",
         "adb_prepare",
         "adb_battery_info",
@@ -1604,6 +1611,7 @@ fn tauri_get_registered_commands() -> Vec<&'static str> {
         "workflow_job_list",
         "workflow_job_get",
         "workflow_job_retry",
+        "simulate_samsung_pit_query",
         "tauri_get_registered_commands",
     ];
     COMMANDS.to_vec()
@@ -1726,6 +1734,8 @@ fn main() {
         adb_scan,
         adb_device_info,
         adb_logcat_snapshot,
+        logcat_stream::start_bounded_logcat_stream,
+        logcat_stream::stop_bounded_logcat_stream,
         adb_battery_info,
         adb_list_user_packages,
         mtp_status,
@@ -1733,6 +1743,7 @@ fn main() {
         mtp_list_directory,
         diagnose_phone,
         usb_cable_doctor,
+        samsung_pit_simulation::simulate_samsung_pit_query,
         tauri_get_registered_commands,
     ]);
     #[cfg(feature = "device-write-operations")]
@@ -1765,6 +1776,8 @@ fn main() {
         adb_scan,
         adb_device_info,
         adb_logcat_snapshot,
+        logcat_stream::start_bounded_logcat_stream,
+        logcat_stream::stop_bounded_logcat_stream,
         adb_screenshot,
         adb_prepare,
         adb_battery_info,
@@ -1781,6 +1794,7 @@ fn main() {
         workflow_job_list,
         workflow_job_get,
         workflow_job_retry,
+        samsung_pit_simulation::simulate_samsung_pit_query,
         tauri_get_registered_commands,
     ]);
     builder.run(tauri::generate_context!())

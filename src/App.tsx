@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { FeatureGate } from './components/Guard/FeatureGate';
 import { WorkflowControlPanel } from './components/WorkflowControlPanel';
+import { SamsungPitSimulationPanel } from './components/SamsungPitSimulationPanel';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   chooseDownloadDestination,
@@ -567,6 +568,9 @@ export default function App() {
         </div>
       </header>
 
+      {nativeRuntime && registeredCommands?.includes('simulate_samsung_pit_query') && (
+        <div className="px-5 pt-3"><SamsungPitSimulationPanel /></div>
+      )}
       <div className="flex min-h-0 flex-1">
         <aside className="w-80 shrink-0 overflow-y-auto border-r border-slate-800 bg-slate-900/80 p-4">
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
