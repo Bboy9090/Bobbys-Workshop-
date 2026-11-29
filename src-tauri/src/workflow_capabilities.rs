@@ -183,11 +183,11 @@ pub async fn workflow_capabilities() -> Result<DeviceCapabilityMatrix, String> {
             WorkflowCapability {
                 id: "usb-observation",
                 transport: "usb",
-                enabled: !usb.is_empty(),
-                reason: if usb.is_empty() {
-                    "No physical USB devices observed".to_string()
+                enabled: usb.iter().any(|d| d.platform_hint.starts_with("android-")),
+                reason: if !usb.iter().any(|d| d.platform_hint.starts_with("android-")) {
+                    "No Android-class USB interface detected (other USB peripherals are not phones)".to_string()
                 } else {
-                    format!("{} physical USB device(s) observed", usb.len())
+                    format!("{} Android-class USB interface(s) observed", usb.iter().filter(|d| d.platform_hint.starts_with("android-")).count())
                 },
                 evidence: usb_evidence.into_iter().collect(),
             },

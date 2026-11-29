@@ -2,10 +2,40 @@
 
 :root {
   color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+  font-synthesis: none;
 }
-
+* { box-sizing: border-box; }
 body {
   margin: 0;
   min-height: 100vh;
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  background: #090b13;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+button { cursor: pointer; transition: filter 160ms ease, transform 160ms ease, box-shadow 160ms ease; }
+button:disabled { cursor: not-allowed; }
+button:not(:disabled):hover { filter: brightness(1.13); }
+button:not(:disabled):active { transform: scale(.985); }
+button:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible {
+  outline: 2px solid #5ce4ff; outline-offset: 3px;
+}
+::selection { background: #9b5cff; color: #fff; }
+.bob-shell { background: radial-gradient(ellipse at 80% -20%, #312058 0%, transparent 47%), radial-gradient(ellipse at 0% 50%, #09273e 0%, transparent 48%), #090b13; }
+.bob-topbar { background: linear-gradient(110deg, #0e1424 10%, #201631 63%, #151229); border-bottom: 1px solid #47405d; }
+.bob-logo { letter-spacing: -.06em; font-weight: 950; font-style: italic; line-height: 1; }
+.bob-gradient-text { background: linear-gradient(94deg, #8beaff, #d6a4ff 53%, #ffb768); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.bob-eyebrow { letter-spacing: .19em; font-size: 10px; font-weight: 800; color: #9cebf3; text-transform: uppercase; }
+.bob-hero {
+  background: radial-gradient(circle at 96% 5%, #6e368a55 0, transparent 40%), linear-gradient(115deg, #14253a, #19162b 70%, #2a1b38);
+  border: 1px solid #54607a;
+  box-shadow: inset 0 1px 0 #ffffff18, 0 18px 50px #00000025;
+}
+.bob-glass { background: #141927bb; border-color: #343c53; backdrop-filter: blur(14px); }
+.bob-rail { background: linear-gradient(180deg, #101726, #0b101b); border-right: 1px solid #303952; }
+.bob-accent { background: linear-gradient(110deg, #e86dff, #9c6cff); color: #170d24; box-shadow: 0 4px 22px #b656ed55; }
+.bob-stage { border: 1px solid #41445e; background: linear-gradient(180deg, #24253b, #171b2b); }
+.bob-scroller::-webkit-scrollbar { width: 9px; }
+.bob-scroller::-webkit-scrollbar-thumb { background: #45435d; border-radius: 12px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition-duration: .01ms !important; animation-duration: .01ms !important; }
 }

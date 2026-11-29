@@ -197,6 +197,8 @@ fn run_tool_lines(
 
 fn run_adb_devices() -> Result<Vec<String>, String> {
     let mut cmd = Command::new("adb");
+    #[cfg(target_os = "macos")]
+    cmd.env("ADB_LIBUSB", "1");
     cmd.args(["devices", "-l"]);
     #[cfg(target_os = "windows")]
     {

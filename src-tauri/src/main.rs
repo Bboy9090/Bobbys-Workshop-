@@ -30,6 +30,9 @@ mod adb_workflows;
 mod workflow_capabilities;
 mod diagnostics;
 mod workflow_jobs;
+mod firmware_inspector;
+mod firmware_catalog;
+mod apple_recovery;
 #[cfg(feature = "legacy-backends")]
 use python_backend::{launch_python_backend, shutdown_python_backend};
 #[cfg(feature = "legacy-backends")]
@@ -40,7 +43,10 @@ use mtp_backend::{mtp_status, mtp_list_root, mtp_download_file, mtp_upload_file,
 use adb_workflows::{adb_scan, adb_device_info, adb_logcat_snapshot, adb_screenshot, adb_prepare, adb_battery_info, adb_reboot_mode, adb_open_network_settings, adb_open_factory_reset_settings, adb_install_apk, adb_list_user_packages, adb_package_action};
 use workflow_capabilities::workflow_capabilities;
 use diagnostics::{diagnose_phone, usb_cable_doctor};
-use workflow_jobs::{workflow_job_start, workflow_job_list, workflow_job_get, workflow_job_retry};
+use firmware_inspector::inspect_firmware_artifact;
+use firmware_catalog::search_device_firmware;
+use apple_recovery::{apple_enter_recovery, apple_inspect_recovery, apple_open_restore_assistant};
+use workflow_jobs::{workflow_job_start, workflow_job_list, workflow_job_get, workflow_job_retry, workflow_job_export_receipt};
 
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
@@ -319,6 +325,8 @@ fn fastboot_exists() -> bool {
 #[cfg(feature = "legacy-backends")]
 fn adb_exists() -> bool {
     let mut cmd = Command::new("adb");
+    #[cfg(target_os = "macos")]
+    cmd.env("ADB_LIBUSB", "1");
     cmd.arg("version")
         .stdout(Stdio::null())
         .stderr(Stdio::null());
@@ -334,6 +342,8 @@ fn adb_exists() -> bool {
 #[cfg(feature = "legacy-backends")]
 fn adb_list_serials() -> Vec<String> {
     let mut cmd = Command::new("adb");
+    #[cfg(target_os = "macos")]
+    cmd.env("ADB_LIBUSB", "1");
     cmd.args(["devices"]);
     #[cfg(target_os = "windows")]
     {
@@ -1401,6 +1411,21 @@ fn stop_backend_server(app_handle: &AppHandle) {
     }
 }
 
+
+#[tauri::command]
+fn samsung_readonly_detect() -> Result<bool, String> {
+    // A single fixed read-only subcommand, without a shell or caller-selected arguments.
+    let home = std::env::var_os("HOME").ok_or("HOME not available")?;
+    let binary = std::path::PathBuf::from(home)
+        .join("Projects/BobFWTools-test-tools/heimdall-build/bin/heimdall");
+    if !binary.is_file() { return Err("Heimdall test binary not installed".into()); }
+    let output = std::process::Command::new(binary)
+        .arg("detect")
+        .output().map_err(|e| format!("Samsung detection failed: {e}"))?;
+    Ok(output.status.success() &&
+       String::from_utf8_lossy(&output.stdout).contains("Device detected"))
+}
+
 fn main() {
     // Initialize app state
     let app_state = AppState {
@@ -1501,10 +1526,16 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            samsung_readonly_detect,
             frontend_backend_handshake,
             get_backend_status,
             get_app_version,
             bootforgeusb_scan,
+            inspect_firmware_artifact,
+            search_device_firmware,
+            apple_enter_recovery,
+            apple_inspect_recovery,
+            apple_open_restore_assistant,
             bootforgeusb_transport_scan,
             bootforge_firmware_inspect,
             bootforge_samsung_plan,
@@ -1537,6 +1568,7 @@ fn main() {
             usb_cable_doctor,
             workflow_job_start,
             workflow_job_list,
+            workflow_job_export_receipt,
             workflow_job_get,
             workflow_job_retry,
         ])

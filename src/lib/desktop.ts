@@ -308,6 +308,16 @@ export type UsbConnectionSummary = {
 export type DiagnosticDeviceSummary = {
   manufacturer: string | null;
   model: string | null;
+  marketingName: string | null;
+  productCodename: string | null;
+  hardwareSku: string | null;
+  firmwareBuild: string | null;
+  buildFingerprint: string | null;
+  buildId: string | null;
+  carrierCode: string | null;
+  activeSlot: string | null;
+  bootLockState: string | null;
+  fieldEvidence: Record<string,string>;
   serial: string | null;
   androidVersion: string | null;
   sdk: string | null;
@@ -546,4 +556,70 @@ export async function prepareRecoveryJob(
 
 export async function revalidateRecoveryJob(job: RecoveryJob): Promise<RecoveryJob> {
   return invoke<RecoveryJob>('bootforge_recovery_revalidate', { job });
+}
+
+
+export type FirmwareInspection = {
+  filename: string;
+  bytes: number;
+  sha256: string;
+  detectedFormat: string;
+  modelVerified: boolean;
+  signatureVerified: boolean;
+  rollbackVerified: boolean;
+  executable: boolean;
+  evidence: string[];
+  blockers: string[];
+  archiveEntries: string[];
+  partitionCandidates: string[];
+};
+
+export async function chooseFirmwareArtifact(): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const value = await open({ multiple: false, directory: false, title: 'Inspect a local firmware artifact (read-only)' });
+  return typeof value === 'string' ? value : null;
+}
+
+export async function inspectFirmwareArtifact(path: string): Promise<FirmwareInspection> {
+  return invoke<FirmwareInspection>('inspect_firmware_artifact', { path });
+}
+
+export async function exportWorkflowReceipt(id: string): Promise<string | null> {
+  if (!isTauriRuntime()) return null;
+  const destination = await save({ title: 'Export BobFWTools repair receipt', defaultPath: `bobfwtools-receipt-${id}.json` });
+  if (!destination) return null;
+  return invoke<string>('workflow_job_export_receipt', { id, destinationPath: destination });
+}
+
+export type FirmwareCatalogResult = {
+  model: string;
+  manufacturer: string;
+  provider: string;
+  url: string;
+  status: string;
+  matchedModel: boolean;
+  verifiedPackage: boolean;
+  message: string;
+};
+export async function searchDeviceFirmware(model: string, manufacturer: string): Promise<FirmwareCatalogResult[]> {
+  return invoke<FirmwareCatalogResult[]>('search_device_firmware', { model, manufacturer });
+}
+
+export type AppleRecoveryTriggerResult = {udid:string; requested:boolean; message:string};
+export async function enterAppleRecovery(): Promise<AppleRecoveryTriggerResult> {
+  return invoke<AppleRecoveryTriggerResult>('apple_enter_recovery');
+}
+
+export type AppleRecoveryInspection = { mode:string; identity:string[]; recoveryDetected:boolean; updateAvailableInFinder:boolean; restoreAvailableInFinder:boolean; message:string };
+export async function inspectAppleRecovery(): Promise<AppleRecoveryInspection> {
+  return invoke<AppleRecoveryInspection>('apple_inspect_recovery');
+}
+export async function openAppleRestoreAssistant(): Promise<string> {
+  return invoke<string>('apple_open_restore_assistant');
+}
+
+/** Read-only Heimdall detection; reports only observation, never flash authorization. */
+export async function detectSamsungDownloadMode(): Promise<boolean> {
+  if (!isTauriRuntime()) return false;
+  return invoke<boolean>('samsung_readonly_detect');
 }

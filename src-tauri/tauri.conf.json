@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "BobFWTools",
-  "version": "0.1.0",
+  "version": "5.0.0",
   "identifier": "com.bobbyblanco.bobfwtools",
   "build": {
     "beforeBuildCommand": "npm run build",
@@ -11,7 +11,7 @@
   "app": {
     "windows": [
       {
-        "title": "BobFWTools — Android Tools for macOS",
+        "title": "BobFWTools Studio — Bobby's Workshop (Phoenix Forge)",
         "width": 1400,
         "height": 900,
         "resizable": true,
@@ -21,7 +21,7 @@
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; img-src 'self' data: asset: https://asset.localhost; style-src 'self' 'unsafe-inline'; script-src 'self'"
     }
   },
   "bundle": {
@@ -40,10 +40,10 @@
       "icons/icon.ico"
     ],
     "resources": [],
-    "copyright": "© 2026 Bobby Blanco",
+    "copyright": "© 2026 Bobby Blanco — Bobby's Workshop (Phoenix Forge)",
     "category": "Utilities",
-    "shortDescription": "Android connectivity and diagnostics for macOS.",
-    "longDescription": "BobFWTools provides professional Android device connectivity, MTP file transfer, ADB and Fastboot diagnostics, USB troubleshooting, device information, logging, and support workflows on macOS.",
+    "shortDescription": "Professional mobile device connectivity, telemetry, and servicing studio.",
+    "longDescription": "BobFWTools provides professional mobile device connectivity, MTP file transfer, ADB and Fastboot diagnostics, USB cable health troubleshooting, device telemetry, firmware SHA-256 verification, and servicing workflows.",
     "windows": {
       "certificateThumbprint": null,
       "digestAlgorithm": "sha256",

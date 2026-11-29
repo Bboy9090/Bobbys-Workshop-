@@ -61,9 +61,12 @@ pub struct AdbFileResult {
 }
 
 fn run_adb(args: &[&str]) -> Result<Output, String> {
-    Command::new("adb")
-        .args(args)
-        .output()
+    let mut command = Command::new("adb");
+    // macOS's default USB backend fails interface initialization for some Motorola devices.
+    // Use ADB's libusb backend without changing the user's global environment.
+    #[cfg(target_os = "macos")]
+    command.env("ADB_LIBUSB", "1");
+    command.args(args).output()
         .map_err(|e| format!("Failed to launch adb: {e}"))
 }
 
@@ -147,10 +150,36 @@ pub fn adb_device_info(serial: String) -> Result<AdbDeviceInfo, String> {
         "ro.product.manufacturer",
         "ro.product.brand",
         "ro.product.model",
+        "ro.product.marketname",
+        "ro.product.vendor.model",
+        "ro.product.system.model",
+        "ro.product.odm.model",
         "ro.product.device",
+        "ro.product.name",
+        "ro.boot.hardware.sku",
+        "ro.build.fingerprint",
+        "ro.boot.slot_suffix",
+        "ro.build.ab_update",
+        "ro.boot.dynamic_partitions",
+        "ro.crypto.state",
+        "ro.boot.flash.locked",
         "ro.build.version.release",
         "ro.build.version.sdk",
         "ro.build.id",
+        "ro.build.display.id",
+        "ro.build.version.incremental",
+        "ro.build.version.codename",
+        "ro.build.type",
+        "ro.build.tags",
+        "ro.build.version.base_os",
+        "ro.vendor.build.fingerprint",
+        "ro.boot.product.hardware.sku",
+        "ro.boot.carrier",
+        "ro.boot.sales_code",
+        "ro.csc.sales_code",
+        "ro.boot.em.model",
+        "ro.boot.verifiedbootstate",
+        "ro.boot.vbmeta.device_state",
         "ro.build.version.security_patch",
         "ro.bootloader",
         "ro.boot.verifiedbootstate",

@@ -57,6 +57,16 @@ pub struct CableDoctorReport {
 pub struct DiagnosticDeviceSummary {
     pub manufacturer: Option<String>,
     pub model: Option<String>,
+    pub marketing_name: Option<String>,
+    pub product_codename: Option<String>,
+    pub hardware_sku: Option<String>,
+    pub firmware_build: Option<String>,
+    pub build_fingerprint: Option<String>,
+    pub build_id: Option<String>,
+    pub carrier_code: Option<String>,
+    pub active_slot: Option<String>,
+    pub boot_lock_state: Option<String>,
+    pub field_evidence: BTreeMap<String, String>,
     pub serial: Option<String>,
     pub android_version: Option<String>,
     pub sdk: Option<String>,
@@ -210,6 +220,16 @@ pub async fn diagnose_phone() -> Result<PhoneDiagnosticReport, String> {
             .map(|m| m.serial_number.clone())
             .filter(|v| !v.is_empty())
     });
+    let mut marketing_name = None;
+    let mut product_codename = None;
+    let mut hardware_sku = None;
+    let mut firmware_build = None;
+    let mut build_fingerprint = None;
+    let mut build_id = None;
+    let mut carrier_code = None;
+    let mut active_slot = None;
+    let mut boot_lock_state = None;
+    let mut field_evidence = BTreeMap::new();
     let mut android_version = None;
     let mut sdk = None;
     let mut security_patch = None;
@@ -228,6 +248,29 @@ pub async fn diagnose_phone() -> Result<PhoneDiagnosticReport, String> {
             security_patch = p.get("ro.build.version.security_patch").cloned();
             bootloader = p.get("ro.bootloader").cloned();
             verified_boot_state = p.get("ro.boot.verifiedbootstate").cloned();
+            marketing_name = p.get("ro.product.marketname").cloned().filter(|v| !v.is_empty());
+            product_codename = p.get("ro.product.device").cloned().filter(|v| !v.is_empty());
+            hardware_sku = p.get("ro.boot.hardware.sku").or_else(|| p.get("ro.boot.product.hardware.sku")).cloned().filter(|v| !v.is_empty());
+            firmware_build = p.get("ro.build.display.id").or_else(|| p.get("ro.build.version.incremental")).cloned().filter(|v| !v.is_empty());
+            build_fingerprint = p.get("ro.build.fingerprint").cloned().filter(|v| !v.is_empty());
+            build_id = p.get("ro.build.id").cloned().filter(|v| !v.is_empty());
+            carrier_code = p.get("ro.csc.sales_code").or_else(|| p.get("ro.boot.sales_code")).or_else(|| p.get("ro.boot.carrier")).cloned().filter(|v| !v.is_empty());
+            active_slot = p.get("ro.boot.slot_suffix").cloned().filter(|v| !v.is_empty());
+            boot_lock_state = p.get("ro.boot.flash.locked").or_else(|| p.get("ro.boot.vbmeta.device_state")).cloned().filter(|v| !v.is_empty());
+            for (field, property) in [
+                ("manufacturer", "ro.product.manufacturer"), ("model", "ro.product.model"),
+                ("marketingName", "ro.product.marketname"), ("productCodename", "ro.product.device"),
+                ("hardwareSku", "ro.boot.hardware.sku"), ("firmwareBuild", "ro.build.display.id"),
+                ("buildFingerprint", "ro.build.fingerprint"), ("buildId", "ro.build.id"),
+                ("carrierCode", "ro.csc.sales_code"), ("activeSlot", "ro.boot.slot_suffix"),
+                ("bootLockState", "ro.boot.flash.locked"), ("androidVersion", "ro.build.version.release"),
+                ("securityPatch", "ro.build.version.security_patch"), ("bootloader", "ro.bootloader"),
+            ] {
+                if p.get(property).is_some_and(|v| !v.is_empty()) {
+                    field_evidence.insert(field.to_string(), format!("authorized adb:getprop:{property}"));
+                }
+            }
+
             evidence.push(DiagnosticEvidence {
                 source: "adb".to_string(),
                 detail: format!("{selected_serial} verified properties via {}", info.evidence_source),
@@ -403,6 +446,16 @@ pub async fn diagnose_phone() -> Result<PhoneDiagnosticReport, String> {
         device: DiagnosticDeviceSummary {
             manufacturer,
             model,
+            marketing_name,
+            product_codename,
+            hardware_sku,
+            firmware_build,
+            build_fingerprint,
+            build_id,
+            carrier_code,
+            active_slot,
+            boot_lock_state,
+            field_evidence,
             serial,
             android_version,
             sdk,

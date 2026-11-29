@@ -117,7 +117,13 @@ describe('Diagnose This Phone engine', () => {
     const app = read('src/App.tsx');
     expect(main).toContain('diagnose_phone');
     expect(bridge).toContain("invoke<PhoneDiagnosticReport>('diagnose_phone')");
-    expect(app).toContain('Diagnose This Phone');
+    expect(read('src/components/DeviceHeader.tsx')).toContain('AUTO SCAN ↗');
+    expect(app).toContain('Bob’s Spin Roulette');
+    expect(app).toContain('Run one-click recovery preflight');
+    expect(app).toContain('Samsung CSC Change Studio — Independent Module');
+    expect(app).toContain('ADB Deep Connection Doctor');
+    expect(app).toContain('Prepare ADB and recheck');
+    expect(app).toContain('Approval required on phone');
   });
 });
 
@@ -159,9 +165,11 @@ describe('auditable workflow job ledger', () => {
     expect(jobs).not.toContain('shell -c');
   });
 
-  it('shows recent one-click jobs in the desktop UI', () => {
+  it('shows recent one-click jobs in the extracted JobHistory component', () => {
     const app = read('src/App.tsx');
-    expect(app).toContain('Recent one-click jobs');
+    const history = read('src/components/JobHistory.tsx');
+    expect(history).toContain('Recent one-click jobs');
+    expect(app).toContain('<JobHistory');
     expect(app).toContain('startWorkflowJob');
     expect(app).toContain('workflowJobs');
   });
@@ -179,9 +187,13 @@ describe('workflow job durability and retries', () => {
     expect(jobs).not.toContain('workflow_job_cancel');
   });
 
-  it('renders retry only for failed jobs', () => {
+  it('renders retry only for failed jobs with the original live device', () => {
     const app = read('src/App.tsx');
-    expect(app).toContain("job.state === 'failed'");
+    const history = read('src/components/JobHistory.tsx');
+    const backend = read('src-tauri/src/workflow_jobs.rs');
+    expect(history).toContain("job.state === 'failed'");
+    expect(history).toContain('isRetryTargetOnline');
+    expect(backend).toContain('adb_scan()');
     expect(app).toContain('retryWorkflowJob');
   });
 });
