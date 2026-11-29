@@ -2,10 +2,10 @@
 # Sonic Codex, Ghost Codex, Pandora Codex
 
 # Core FastAPI
-fastapi==0.104.1
-uvicorn[standard]==0.24.0
-python-multipart==0.0.34
-pydantic==2.5.0
+fastapi==0.165.0
+uvicorn[standard]==0.38.0
+python-multipart==0.0.31
+pydantic==2.13.5
 
 # Sonic Codex - Audio Processing
 # Note: Install system dependencies first (ffmpeg, portaudio)
