@@ -1,0 +1,28 @@
+{
+  "architectures": [
+    "x86_64",
+    "arm64"
+  ],
+  "artifacts": {
+    "executableSha256": "f49c6f4e8a7ed151ae72cf9778e028de5a143b4bc4320ded2148dfc9da2ceaa1",
+    "infoPlistSha256": "32d95929a9afce0de2db53d0116302461849f5cec268fcd2ba5791765fb4bce5"
+  },
+  "notarization": {
+    "gatekeeperAccepted": true,
+    "receiptSha256": "db35f7dbca26d3da521b4f6191842c9a5b274e7cf6e84067793905eeae1d71cd",
+    "status": "Accepted",
+    "submissionId": "ba146477-7f3a-4a73-ba90-b0c212382c96",
+    "ticketStapledAndValidated": true
+  },
+  "product": "BobFWTools",
+  "qualifiedDestructiveWriterIncluded": false,
+  "releaseLabel": "foundation-9b92a85d-20261027",
+  "schema": "com.bobbyblanco.bobfwtools.release-receipt.v1",
+  "signing": {
+    "authority": "Developer ID Application: robert gonzalez (86NUJ8M3B8)",
+    "hardenedRuntimeRequired": true,
+    "identifier": "com.bobbyblanco.bobfwtools",
+    "teamIdentifier": "86NUJ8M3B8"
+  },
+  "sourceRevision": "9b92a85d25059bf44d49426412d98444b3e2f780"
+}

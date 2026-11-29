@@ -1,0 +1,6 @@
+2343a1bfb3b2bd8aad81ef094e81c4780c926f7c8bf9b3aeafedc9155059ed2f  /Users/bj23/Projects/BobFWTools-release-9b92a85d/BobFWTools-0.1.0-foundation-9b92a85d-DeveloperID.app.zip
+72ec9a1336d4b1c610501293f02527a49f6cfc2b24f8716c855d8fe0d796093e  /Users/bj23/Projects/BobFWTools-release-9b92a85d/BobFWTools-0.1.0-foundation-9b92a85d-universal-macOS.dmg
+db35f7dbca26d3da521b4f6191842c9a5b274e7cf6e84067793905eeae1d71cd  /Users/bj23/Projects/BobFWTools-release-9b92a85d/bobfwtools-notarization-9b92a85d.json
+b5bbf08dda92c3c96e343e88af6df19f8dfb5616662dc2ae6ff9545016a48d3b  /Users/bj23/Projects/BobFWTools-release-9b92a85d/bobfwtools-dmg-notarization-9b92a85d.json
+10c71444d0b69e08efadf8ce47cb2df67e4135555dcac174002f8b956861166e  /Users/bj23/Projects/BobFWTools-release-9b92a85d/bobfwtools-release-9b92a85d.json
+aa0a82e1486ba44b132d53c6d0d398dde799188753fd9453e2987d952ff56d29  /Users/bj23/Projects/BobFWTools-release-9b92a85d/bobfwtools-release-v2-9b92a85d.json

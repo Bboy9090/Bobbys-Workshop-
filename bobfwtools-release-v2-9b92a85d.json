@@ -1,0 +1,43 @@
+{
+  "architectures": [
+    "x86_64",
+    "arm64"
+  ],
+  "artifacts": {
+    "dmgSha256": "72ec9a1336d4b1c610501293f02527a49f6cfc2b24f8716c855d8fe0d796093e",
+    "executableSha256": "f49c6f4e8a7ed151ae72cf9778e028de5a143b4bc4320ded2148dfc9da2ceaa1",
+    "infoPlistSha256": "32d95929a9afce0de2db53d0116302461849f5cec268fcd2ba5791765fb4bce5"
+  },
+  "executionAuthorized": false,
+  "hardwareQualified": false,
+  "nativeGuiStatus": "NOT TESTED",
+  "notarization": {
+    "app": {
+      "gatekeeperAccepted": true,
+      "receiptSha256": "db35f7dbca26d3da521b4f6191842c9a5b274e7cf6e84067793905eeae1d71cd",
+      "status": "Accepted",
+      "submissionId": "ba146477-7f3a-4a73-ba90-b0c212382c96",
+      "ticketStapledAndValidated": true
+    },
+    "dmg": {
+      "gatekeeperAccepted": true,
+      "receiptSha256": "b5bbf08dda92c3c96e343e88af6df19f8dfb5616662dc2ae6ff9545016a48d3b",
+      "status": "Accepted",
+      "submissionId": "5a7f0986-fbe1-4816-b2bb-1ee82a1cb1e5",
+      "ticketStapledAndValidated": true
+    }
+  },
+  "product": "BobFWTools",
+  "qualifiedDestructiveWriterIncluded": false,
+  "releaseLabel": "foundation-9b92a85d-20261027",
+  "releaseQualified": false,
+  "schema": "com.bobbyblanco.bobfwtools.release-receipt.v2",
+  "scope": "Signed app and DMG artifact checks; no native GUI or device qualification",
+  "signing": {
+    "authority": "Developer ID Application: robert gonzalez (86NUJ8M3B8)",
+    "hardenedRuntimeRequired": true,
+    "identifier": "com.bobbyblanco.bobfwtools",
+    "teamIdentifier": "86NUJ8M3B8"
+  },
+  "sourceRevision": "9b92a85d25059bf44d49426412d98444b3e2f780"
+}
