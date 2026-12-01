@@ -30,10 +30,38 @@ jobs:
       - name: Verify Universal 2 Binary Slices and Bundle Integrity
         run: |
           APP=dist/Owner-Private-Only/BobFWTools.app
-          test "$(lipo -archs "$APP/Contents/MacOS/BobFWTools")" = "x86_64 arm64"
-          test "$(lipo -archs "$APP/Contents/MacOS/bootforgeusb")" = "x86_64 arm64"
-          test "$(lipo -archs "$APP/Contents/MacOS/adb")" = "x86_64 arm64"
-          test "$(lipo -archs "$APP/Contents/MacOS/fastboot")" = "x86_64 arm64"
+          echo "Checking BobFWTools"
+          archs="$(lipo -archs "$APP/Contents/MacOS/BobFWTools")"
+          echo "Architectures: $archs"
+          case "$archs" in
+            "x86_64 arm64"|"arm64 x86_64") ;;
+            *) echo "Unexpected architecture set" >&2; exit 1 ;;
+          esac
+          lipo "$APP/Contents/MacOS/BobFWTools" -verify_arch x86_64 arm64
+          echo "Checking bootforgeusb"
+          archs="$(lipo -archs "$APP/Contents/MacOS/bootforgeusb")"
+          echo "Architectures: $archs"
+          case "$archs" in
+            "x86_64 arm64"|"arm64 x86_64") ;;
+            *) echo "Unexpected architecture set" >&2; exit 1 ;;
+          esac
+          lipo "$APP/Contents/MacOS/bootforgeusb" -verify_arch x86_64 arm64
+          echo "Checking adb"
+          archs="$(lipo -archs "$APP/Contents/MacOS/adb")"
+          echo "Architectures: $archs"
+          case "$archs" in
+            "x86_64 arm64"|"arm64 x86_64") ;;
+            *) echo "Unexpected architecture set" >&2; exit 1 ;;
+          esac
+          lipo "$APP/Contents/MacOS/adb" -verify_arch x86_64 arm64
+          echo "Checking fastboot"
+          archs="$(lipo -archs "$APP/Contents/MacOS/fastboot")"
+          echo "Architectures: $archs"
+          case "$archs" in
+            "x86_64 arm64"|"arm64 x86_64") ;;
+            *) echo "Unexpected architecture set" >&2; exit 1 ;;
+          esac
+          lipo "$APP/Contents/MacOS/fastboot" -verify_arch x86_64 arm64
           test -s "$APP/Contents/Resources/chipset_signatures.json"
           codesign --verify --deep --strict --verbose=2 "$APP"
 
