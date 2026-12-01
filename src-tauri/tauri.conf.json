@@ -11,7 +11,7 @@
   "app": {
     "windows": [
       {
-        "title": "BobFWTools Studio — Phoenix Forge Hardware & Firmware Workbench",
+        "title": "BobFWTools — Android Device Diagnostics",
         "width": 1400,
         "height": 900,
         "resizable": true,
@@ -64,8 +64,8 @@
     "resources": [],
     "copyright": "© 2026 Bobby Blanco — Phoenix Forge",
     "category": "Utilities",
-    "shortDescription": "Cross-platform mobile hardware diagnostics, USB telemetry, and firmware workbench for macOS, Windows, and Linux.",
-    "longDescription": "BobFWTools Studio (Phoenix Forge) provides native USB descriptor enumeration, Apple iPhone/iPad (Normal/Recovery/DFU) & 20+ Android OEM hardware diagnostics, MTP file transfer, ADB/Fastboot/Heimdall servicing, and hardware control across macOS (12.0+), Windows (10/11), and Linux.",
+    "shortDescription": "Android device connectivity and diagnostics for desktop computers.",
+    "longDescription": "BobFWTools provides USB device identification, Android connectivity diagnostics, and authorized file transfer workflows on supported desktop platforms. Available operations depend on device authorization, transport availability, and platform support.",
     "windows": {
       "certificateThumbprint": null,
       "digestAlgorithm": "sha256",
