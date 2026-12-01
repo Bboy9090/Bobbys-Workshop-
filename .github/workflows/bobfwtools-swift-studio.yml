@@ -44,9 +44,4 @@ jobs:
           path: dist/Owner-Private-Only/BobFWTools-Owner-Private-macOS.zip
           if-no-files-found: error
 
-      - name: Upload Store Submission macOS Archive
-        uses: actions/upload-artifact@v4
-        with:
-          name: BobFWTools-Store-Submission-macOS
-          path: dist/Store-Submission/BobFWTools-Store-Submission-macOS.zip
-          if-no-files-found: error
+      # Store packaging is intentionally separate and blocked pending rejection remediation.
