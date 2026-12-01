@@ -33,6 +33,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Block rejected Store build pending diagnostics-only source qualification
+        run: |
+          echo "BLOCKED: App Review 2.5.1 / 2.5.19 remediation incomplete. Standard professional binaries must not be packaged for Store submission." >&2
+          exit 1
+
       - name: Validate required App Store signing material
         shell: bash
         run: |

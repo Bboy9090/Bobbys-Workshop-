@@ -876,7 +876,7 @@ struct ConnectionMatrixAndDoctorView: View {
                             }
                         }
 
-                        Text("Partition Table / PIT: \(match.partitionTableOrPit) · Match Status: \(match.isAntiRollbackSafe ? "Anti-Rollback Verified (Safe)" : "Review Required") [\(match.isFallbackSynthesized ? "Fallback Matrix Synthesized" : "Local Disk Mapped")]")
+                        Text("Partition Table / PIT: \(match.partitionTableOrPit) · Match Status: \(match.isFallbackSynthesized ? "PLANNING HINT — UNVERIFIED" : "Review Required") [\(match.isFallbackSynthesized ? "SYNTHESIZED METADATA — NO WRITE AUTHORITY" : "Local Disk Mapped — Unverified")]")
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundColor(.secondary)
 
@@ -1159,7 +1159,7 @@ struct DeviceIntakeHubCard: View {
         return engine.selectedDevice?.name ?? "Unknown Target"
     }
 
-    private var securityBitNumber: Int {
+    private var securityBitNumber: Int? {
         if let report = engine.intakeClearanceReport, report.securityBit > 0 {
             return report.securityBit
         }
@@ -1167,7 +1167,7 @@ struct DeviceIntakeHubCard: View {
             let parsed = DiagnosticParser.extractClearanceData(from: info.rawResponse, fallbackModem: info)
             if parsed.securityBit > 0 { return parsed.securityBit }
         }
-        return engine.autoMatchedBundle?.bootloaderBit ?? 8
+        return nil
     }
 
     private var serialNumberText: String {
@@ -1190,9 +1190,6 @@ struct DeviceIntakeHubCard: View {
         if let report = engine.intakeClearanceReport, !report.regionCsc.isEmpty {
             return report.regionCsc
         }
-        if let csc = engine.autoMatchedBundle?.cscContainerVersion, !csc.isEmpty {
-            return csc
-        }
         return "N/A"
     }
 
@@ -1208,7 +1205,7 @@ struct DeviceIntakeHubCard: View {
     }
 
     private var isClearedForService: Bool {
-        clearanceBadgeText.contains("CLEARED")
+        false // Diagnostic observations alone do not establish service clearance.
     }
 
     var body: some View {
@@ -1260,7 +1257,7 @@ struct DeviceIntakeHubCard: View {
                             Text("SECURITY REVISION")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(.secondary)
-                            Text("Binary \(securityBitNumber)")
+                            Text(securityBitNumber.map { "Binary \($0)" } ?? "Unknown")
                                 .font(.system(size: 17, weight: .bold, design: .monospaced))
                                 .foregroundColor(.blue)
                         }
