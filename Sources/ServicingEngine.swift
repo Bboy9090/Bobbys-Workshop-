@@ -5793,9 +5793,9 @@ final class ServicingEngine: ObservableObject {
                         pitPath: fallbackProfile.defaultPit,
                         extractedImagesDir: nil,
                         matchedPartitionImages: [:],
-                        verifiedOpticsCscs: fallbackProfile.compatibleCscs,
-                        bitMatchesDevice: fallbackProfile.binaryBit >= deviceBit,
-                        modelMatchesDevice: true,
+                        verifiedOpticsCscs: [],
+                        bitMatchesDevice: false,
+                        modelMatchesDevice: false,
                         isSynthesizedFallback: true,
                         combinationBuild: fallbackProfile.combinationBuild,
                         stockBuild: fallbackProfile.stockBuild,
@@ -5881,12 +5881,13 @@ final class ServicingEngine: ObservableObject {
             }
         }
 
+        autoSelectedFlashItems = []
         autoMatchedBundle = matched
         if let bundle = matched {
             let preferredOrder = ["BOOT", "RECOVERY", "OPTICS", "PRISM", "CACHE", "OMR", "SUPER", "VBMETA", "DTBO"]
             if bundle.isSynthesizedFallback {
                 autoSelectedFlashItems = []
-                log(.info, "Auto-Binary Matcher [FALLBACK MATRIX]: Identified target profile for \(bundle.model) (Bit \(bundle.bootloaderBit)). Local firmware files not staged.")
+                log(.info, "Auto-Binary Matcher [PLANNING HINT ONLY]: Identified target profile for \(bundle.model) (Bit \(bundle.bootloaderBit)). Local firmware files not staged.")
             } else {
                 var items: [PartitionFlashItem] = []
                 for key in preferredOrder {
@@ -6889,13 +6890,13 @@ final class ServicingEngine: ObservableObject {
         let serialOk = serial != "Unknown" && !serial.isEmpty
         checks.append(("Hardware Serial Disclosed", serialOk, "SN: \(serial)"))
 
-        let lockClean = lockState.uppercased().contains("NONE") || lockState.isEmpty
-        checks.append(("Carrier / SIM Lock Status", lockClean, "LOCK(\(lockState.isEmpty ? "NONE" : lockState))"))
+        let lockClean = lockState.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "NONE"
+        checks.append(("Carrier / SIM Lock Status", lockClean, "LOCK(\(lockState.isEmpty ? "Unknown" : lockState))"))
 
-        let sdpOk = sdp.uppercased().contains("RUNTIME") || sdp.isEmpty
-        checks.append(("Runtime / SDP State", sdpOk, "SDP(\(sdp.isEmpty ? "RUNTIME" : sdp))"))
+        let sdpOk = sdp.trimmingCharacters(in: .whitespacesAndNewlines).uppercased() == "RUNTIME"
+        checks.append(("Runtime / SDP State", sdpOk, "SDP(\(sdp.isEmpty ? "Unknown" : sdp))"))
 
-        let binMatchOk = autoMatchedBundle?.bitMatchesDevice ?? (bitInt >= 8)
+        let binMatchOk = autoMatchedBundle?.isSynthesizedFallback == false && autoMatchedBundle?.bitMatchesDevice == true && autoMatchedBundle?.modelMatchesDevice == true
         checks.append(("Stock Firmware Binary Anti-Rollback", binMatchOk, "\(pda) (\(bit))"))
 
         let status = parsed.antiRollbackStatus
@@ -6906,10 +6907,10 @@ final class ServicingEngine: ObservableObject {
             serialNumber: serial,
             rawSwRev: pda,
             securityBit: bitInt,
-            carrierLockStatus: lockState.isEmpty ? "NONE" : lockState,
+            carrierLockStatus: lockState.isEmpty ? "Unknown" : lockState,
             bootloaderBit: "\(pda) (\(bit))",
             regionCsc: "\(csc) (\(samsungModemInfo?.countryCode ?? ""))",
-            runtimeState: sdp.isEmpty ? "RUNTIME" : sdp,
+            runtimeState: sdp.isEmpty ? "Unknown" : sdp,
             clearanceStatus: status,
             checklist: checks
         )
