@@ -813,7 +813,7 @@ struct AutoMatchedBinaryBundle: Equatable {
     let pitPath: String?
     let extractedImagesDir: String?
     let matchedPartitionImages: [String: String] // Partition -> Path
-    let verifiedOpticsCscs: [String] // Extracted directly from optics.img or fallback registry
+    let verifiedOpticsCscs: [String] // Local evidence only; catalog suggestions are not verified optics evidence.
     let bitMatchesDevice: Bool
     let modelMatchesDevice: Bool
     let isSynthesizedFallback: Bool
@@ -4639,7 +4639,7 @@ final class ServicingEngine: ObservableObject {
             let profile = FirmwareBuildFallbackMatrix.resolveFallback(model: model, deviceBit: bit ?? 0, currentPda: pda)
             let cscResolution = csc != nil ? CscFallbackRegistry.resolve(csc: csc!, containerHint: cscContainer) : nil
 
-            let bitDesc = bit != nil ? "Bootloader Binary \(bit!) (Rollback Safe)" : "Bootloader Bit Unverified"
+            let bitDesc = bit != nil ? "Bootloader Binary \(bit!) (Compatibility Unverified)" : "Bootloader Bit Unverified"
             let stockBuild = pda ?? profile.stockBuild
             let cscDesc = csc != nil ? "\(csc!) (\(cscResolution?.matchedProfile?.region ?? "Multi-CSC"))" : "CSC Unqueried"
             let pitDesc = profile.defaultPit.isEmpty ? "PIT Standby" : profile.defaultPit
@@ -4655,7 +4655,7 @@ final class ServicingEngine: ObservableObject {
                 carrierCscOrRegion: cscDesc,
                 partitionTableOrPit: pitDesc,
                 availableCscList: profile.compatibleCscs,
-                isAntiRollbackSafe: (bit ?? 0) <= profile.binaryBit,
+                isAntiRollbackSafe: false,
                 matchSummary: "\(model) · \(bitDesc) · Stock: \(stockBuild) · PIT: \(pitDesc)",
                 isFallbackSynthesized: autoMatchedBundle?.isSynthesizedFallback ?? true,
                 hardwareTestCode: samsungBrand?.hardwareTestCode ?? "*#0*#",
@@ -4694,7 +4694,7 @@ final class ServicingEngine: ObservableObject {
                 carrierCscOrRegion: "Global Apple Model",
                 partitionTableOrPit: "APFS Container (System + Data + Recovery)",
                 availableCscList: ["Global Retail"],
-                isAntiRollbackSafe: true,
+                isAntiRollbackSafe: false,
                 matchSummary: "\(displayName) · \(socInfo) · \(ipswName)",
                 isFallbackSynthesized: false,
                 hardwareTestCode: "*3001#12345#* (Field Test) / AST2 Diag",
@@ -4737,7 +4737,7 @@ final class ServicingEngine: ObservableObject {
                 carrierCscOrRegion: carrier,
                 partitionTableOrPit: fbSupported ? "Super Partition (Dynamic) + boot_a/b" : "Linear GPT / eMMC Partitions",
                 availableCscList: ["Carrier-Unlocked"],
-                isAntiRollbackSafe: true,
+                isAntiRollbackSafe: false,
                 matchSummary: "\(model) · Android \(release) · \(brandTitle) Servicing Active",
                 isFallbackSynthesized: true,
                 hardwareTestCode: testCode,
