@@ -1,0 +1,32 @@
+name: BobFWTools Isolated Diagnostics Qualification
+on:
+  pull_request:
+    branches: [main-tool-kit]
+    paths:
+      - 'store-diagnostics/**'
+      - 'scripts/audit-macos-rejected-symbol.py'
+      - '.github/workflows/bobfwtools-diagnostics-qualification.yml'
+permissions:
+  contents: read
+jobs:
+  diagnostics:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test actual file digest implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/diagnostics-test"
+          mkdir "$D"
+          python3 store-diagnostics/tests/qualify.py "$D"
+      - name: Build isolated universal candidate
+        run: bash store-diagnostics/build-candidate.sh "$RUNNER_TEMP/diagnostics-candidate"
+      - name: Verify exact bundle allowlist and signed symbol inventory
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/diagnostics-candidate/BobFWTools.app"
+          python3 scripts/audit-macos-rejected-symbol.py "$APP" > "$RUNNER_TEMP/diagnostics-candidate/signed-symbol-inventory.json"
+          python3 store-diagnostics/tests/bundle_check.py "$APP"
