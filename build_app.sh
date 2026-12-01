@@ -47,7 +47,7 @@ ENTITLEMENTS_PLIST="${PROJECT_DIR}/entitlements.plist"
 rm -rf "${APP_BUNDLE}"
 mkdir -p "${MACOS_DIR}" "${FRAMEWORKS_DIR}" "${RESOURCES_DIR}"
 
-echo "[1/5] Generating Store-Compliant Info.plist & entitlements.plist..."
+echo "[1/5] Generating owner build metadata and entitlements..."
 cat > "${CONTENTS_DIR}/Info.plist" <<PLIST_EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -147,43 +147,6 @@ cat > "${ENTITLEMENTS_PLIST}" <<ENT_EOF
 </dict>
 </plist>
 ENT_EOF
-
-ENTITLEMENTS_STORE_PLIST="${PROJECT_DIR}/entitlements.store.plist"
-ENTITLEMENTS_HELPER_PLIST="${PROJECT_DIR}/entitlements.helper.plist"
-
-cat > "${ENTITLEMENTS_STORE_PLIST}" <<STORE_ENT_EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>com.apple.security.app-sandbox</key>
-    <true/>
-    <key>com.apple.security.device.usb</key>
-    <true/>
-    <key>com.apple.security.device.serial</key>
-    <true/>
-    <key>com.apple.security.files.user-selected.read-write</key>
-    <true/>
-    <key>com.apple.security.files.downloads.read-write</key>
-    <true/>
-    <key>com.apple.security.network.client</key>
-    <true/>
-</dict>
-</plist>
-STORE_ENT_EOF
-
-cat > "${ENTITLEMENTS_HELPER_PLIST}" <<HELPER_ENT_EOF
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>com.apple.security.app-sandbox</key>
-    <true/>
-    <key>com.apple.security.inherit</key>
-    <true/>
-</dict>
-</plist>
-HELPER_ENT_EOF
 
 echo "[2/5] Installing AppIcon.icns & Bundled Resources..."
 if [ -f "${PROJECT_DIR}/store_packaging/macos/AppIcon.icns" ]; then
@@ -292,82 +255,6 @@ cp -R "${APP_BUNDLE}" "${PROJECT_DIR}/${APP_NAME}.app"
 ditto -c -k --sequesterRsrc --keepParent "${APP_BUNDLE}" "${OWNER_DIST_DIR}/BobFWTools-Owner-Private-macOS.zip"
 chmod 600 "${OWNER_DIST_DIR}/BobFWTools-Owner-Private-macOS.zip"
 
-killall "${APP_NAME}" 2>/dev/null || true
-sleep 1
-if rm -rf "/Applications/${APP_NAME}.app" 2>/dev/null && cp -R "${APP_BUNDLE}" "/Applications/${APP_NAME}.app" 2>/dev/null; then
-    echo ""
-    echo "${C_GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${C_RESET}"
-    echo "${C_BOLD} 🚀 PRIMARY AGENT HOST & OPERATOR RUNTIME: ${C_CYAN}/Applications/${APP_NAME}.app${C_RESET}"
-    echo "${C_GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${C_RESET}"
-    echo "  ${C_BOLD}Status:${C_RESET}       ${C_GREEN}● INSTALLED & READY FOR IMMEDIATE USE${C_RESET}"
-    echo "  ${C_BOLD}Architecture:${C_RESET} Universal 2 (Native Apple Silicon arm64 + Intel x86_64)"
-    echo "  ${C_BOLD}Permissions:${C_RESET}  Hardened Runtime + Direct USB/Modem/Fastboot Access"
-    echo "  ${C_BOLD}Launch Now:${C_RESET}   ${C_CYAN}open /Applications/${APP_NAME}.app${C_RESET}"
-    echo "${C_GREEN}━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━${C_RESET}"
-    echo ""
-else
-    echo "Preserved local app in ${OWNER_DIST_DIR}/${APP_NAME}.app"
-fi
-
-echo "[6/6] Compiling & packaging SEPARATE Public Store Submission Edition (-DSTORE_EDITION, zero Owner code)..."
-STORE_DIST_DIR="${PROJECT_DIR}/dist/Store-Submission"
-STORE_BUILD_DIR="${BUILD_ROOT}/store_build"
-STORE_BUNDLE="${STORE_BUILD_DIR}/${APP_NAME}.app"
-rm -rf "${STORE_DIST_DIR}" "${STORE_BUILD_DIR}"
-mkdir -p "${STORE_DIST_DIR}" "${STORE_BUILD_DIR}"
-cp -R "${APP_BUNDLE}" "${STORE_BUNDLE}"
-
-swiftc \
-    -O \
-    -module-cache-path /tmp/swift-module-cache \
-    -DSTORE_EDITION \
-    -target x86_64-apple-macos12.0 \
-    -parse-as-library \
-    "${BUILD_ROOT}/Sources/DeviceMasterRegistry.swift" \
-    "${BUILD_ROOT}/Sources/ServicingEngine.swift" \
-    "${BUILD_ROOT}/Sources/MainViews.swift" \
-    "${BUILD_ROOT}/Sources/AppMain.swift" \
-    -o "${STORE_BUNDLE}/Contents/MacOS/${EXEC_NAME}_x86_64"
-
-swiftc \
-    -O \
-    -module-cache-path /tmp/swift-module-cache \
-    -DSTORE_EDITION \
-    -target arm64-apple-macos12.0 \
-    -parse-as-library \
-    "${BUILD_ROOT}/Sources/DeviceMasterRegistry.swift" \
-    "${BUILD_ROOT}/Sources/ServicingEngine.swift" \
-    "${BUILD_ROOT}/Sources/MainViews.swift" \
-    "${BUILD_ROOT}/Sources/AppMain.swift" \
-    -o "${STORE_BUNDLE}/Contents/MacOS/${EXEC_NAME}_arm64"
-
-lipo -create -output "${STORE_BUNDLE}/Contents/MacOS/${EXEC_NAME}" "${STORE_BUNDLE}/Contents/MacOS/${EXEC_NAME}_x86_64" "${STORE_BUNDLE}/Contents/MacOS/${EXEC_NAME}_arm64"
-rm -f "${STORE_BUNDLE}/Contents/MacOS/${EXEC_NAME}_x86_64" "${STORE_BUNDLE}/Contents/MacOS/${EXEC_NAME}_arm64"
-
-find "${STORE_BUNDLE}" -name "._*" -delete 2>/dev/null || true
-xattr -c "${STORE_BUNDLE}" 2>/dev/null || true
-xattr -cr "${STORE_BUNDLE}" 2>/dev/null || true
-xattr -d com.apple.FinderInfo "${STORE_BUNDLE}" 2>/dev/null || true
-xattr -d com.apple.fileprovider.fpfs#P "${STORE_BUNDLE}" 2>/dev/null || true
-for TOOL in bootforgeusb adb fastboot heimdall samloader; do
-    if [ -f "${STORE_BUNDLE}/Contents/MacOS/${TOOL}" ]; then
-        codesign --force --sign - --options runtime --entitlements "${ENTITLEMENTS_HELPER_PLIST}" "${STORE_BUNDLE}/Contents/MacOS/${TOOL}"
-    fi
-done
-find "${STORE_BUNDLE}" -name "._*" -delete 2>/dev/null || true
-xattr -c "${STORE_BUNDLE}" 2>/dev/null || true
-xattr -cr "${STORE_BUNDLE}" 2>/dev/null || true
-xattr -d com.apple.FinderInfo "${STORE_BUNDLE}" 2>/dev/null || true
-xattr -d com.apple.fileprovider.fpfs#P "${STORE_BUNDLE}" 2>/dev/null || true
-codesign --force --sign - --options runtime --entitlements "${ENTITLEMENTS_STORE_PLIST}" "${STORE_BUNDLE}"
-cp -R "${STORE_BUNDLE}" "${STORE_DIST_DIR}/${APP_NAME}.app"
-ditto -c -k --sequesterRsrc --keepParent "${STORE_BUNDLE}" "${STORE_DIST_DIR}/BobFWTools-Store-Submission-macOS.zip"
-
-echo ""
-echo "${C_CYAN}══════════════════════════════════════════════════════════════════════${C_RESET}"
-echo "${C_BOLD}  BOBFWTOOLS STUDIO · BUILD & DEPLOYMENT SUMMARY${C_RESET}"
-echo "${C_CYAN}══════════════════════════════════════════════════════════════════════${C_RESET}"
-echo "  1. ${C_BOLD}Agent Host Target (Installed):${C_RESET} ${C_GREEN}/Applications/${APP_NAME}.app${C_RESET}"
-echo "  2. ${C_BOLD}Owner Private Standalone Zip :${C_RESET}  ${C_MAGENTA}${OWNER_DIST_DIR}/BobFWTools-Owner-Private-macOS.zip${C_RESET} ${C_DIM}(mode 600)${C_RESET}"
-echo "  3. ${C_BOLD}Public Store Submission Zip  :${C_RESET}  ${C_YELLOW}${STORE_DIST_DIR}/BobFWTools-Store-Submission-macOS.zip${C_RESET}"
-echo "${C_CYAN}══════════════════════════════════════════════════════════════════════${C_RESET}"
+# Owner build only. Never terminate or replace an installed application.
+echo "Owner candidate: ${OWNER_DIST_DIR}/${APP_NAME}.app"
+echo "Store packaging held; use the separately qualified diagnostics source."
