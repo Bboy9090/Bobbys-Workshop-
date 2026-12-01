@@ -1,4 +1,6 @@
 import SwiftUI
+import Foundation
+import Darwin
 import IOKit
 import CryptoKit
 import UniformTypeIdentifiers
@@ -14,7 +16,7 @@ func enumerateUSB() throws -> [USBObservation] {
         throw NSError(domain: "BobFWTools", code: 1, userInfo: [NSLocalizedDescriptionKey: "USB matching unavailable"])
     }
     var iterator: io_iterator_t = 0
-    let status = IOServiceGetMatchingServices(kIOMainPortDefault, matching, &iterator)
+    let status = IOServiceGetMatchingServices(kIOMasterPortDefault, matching, &iterator)
     guard status == KERN_SUCCESS else {
         throw NSError(domain: "BobFWTools", code: Int(status), userInfo: [NSLocalizedDescriptionKey: "USB enumeration failed (\(status))"])
     }
@@ -46,10 +48,28 @@ func digestFile(_ url: URL) throws -> String {
     guard values.isRegularFile == true, values.isSymbolicLink != true else {
         throw NSError(domain: "BobFWTools", code: 3, userInfo: [NSLocalizedDescriptionKey: "Select a regular file, not a directory or symbolic link"])
     }
-    let handle = try FileHandle(forReadingFrom: url)
+    let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+    guard fd >= 0 else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    let handle = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     defer { try? handle.close() }
+    var before = stat()
+    guard fstat(fd, &before) == 0, (before.st_mode & S_IFMT) == S_IFREG else {
+        throw NSError(domain: "BobFWTools", code: 4, userInfo: [NSLocalizedDescriptionKey: "Opened object is not a regular file"])
+    }
     var sha = SHA256()
-    while let data = try handle.read(upToCount: 1024 * 1024), !data.isEmpty { sha.update(data: data) }
+    var count: Int64 = 0
+    while let data = try handle.read(upToCount: 1024 * 1024), !data.isEmpty {
+        sha.update(data: data)
+        count += Int64(data.count)
+    }
+    var after = stat()
+    guard fstat(fd, &after) == 0, count == before.st_size, before.st_size == after.st_size,
+          before.st_mtimespec.tv_sec == after.st_mtimespec.tv_sec,
+          before.st_mtimespec.tv_nsec == after.st_mtimespec.tv_nsec,
+          before.st_ctimespec.tv_sec == after.st_ctimespec.tv_sec,
+          before.st_ctimespec.tv_nsec == after.st_ctimespec.tv_nsec else {
+        throw NSError(domain: "BobFWTools", code: 5, userInfo: [NSLocalizedDescriptionKey: "File changed during inspection; checksum discarded"])
+    }
     return sha.finalize().map { String(format: "%02x", $0) }.joined()
 }
 struct DiagnosticsView: View {

@@ -18,7 +18,9 @@ SYMBOL = "dyld_find_unwind_sections"
 
 def scan(root, runner=subprocess.run):
     findings, errors, inspected = [], [], []
-    for folder, dirs, names in os.walk(root, followlinks=False):
+    def walk_error(exc):
+        errors.append({"path": ".", "error": str(exc)})
+    for folder, dirs, names in os.walk(root, followlinks=False, onerror=walk_error):
         for name in sorted(dirs + names):
             p = Path(folder) / name
             if p.is_symlink():
