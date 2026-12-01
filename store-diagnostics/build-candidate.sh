@@ -18,6 +18,7 @@ lipo -create "$OUT/BobFWTools-arm64" "$OUT/BobFWTools-x86_64" -output "$APP/Cont
 python3 "$ROOT/scripts/audit-macos-rejected-symbol.py" "$APP" > "$OUT/symbol-inventory.json"
 codesign --force --sign - --entitlements "$ROOT/store-diagnostics/entitlements.plist" "$APP"
 codesign --verify --deep --strict "$APP"
-lipo -verify_arch arm64 x86_64 "$APP/Contents/MacOS/BobFWTools"
+lipo "$APP/Contents/MacOS/BobFWTools" -verify_arch arm64 x86_64
+lipo -archs "$APP/Contents/MacOS/BobFWTools"
 shasum -a 256 "$APP/Contents/MacOS/BobFWTools"
 echo "Local ad-hoc diagnostics candidate only; not signed for distribution or approved."
