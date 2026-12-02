@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# build_mas_pkg.sh — Packages BobFWTools Studio (-DSTORE_EDITION) into a Mac App Store .pkg installer
+# build_mas_pkg.sh — LEGACY manual packager for the preserved nested Swift store bundle.
+# This script does not import an Apple installer signing identity and its output is NOT App Store submission evidence.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -14,4 +15,5 @@ fi
 
 xattr -cr "${STORE_APP}" 2>/dev/null || true
 productbuild --component "${STORE_APP}" /Applications "${OUT_PKG}"
-echo "[✓] Mac App Store submission package created: ${OUT_PKG}"
+echo "[LEGACY/UNSIGNED] Manual package created: ${OUT_PKG}"
+echo "This is not signed Mac App Store package evidence. Use .github/workflows/bobfwtools-mac-app-store-package.yml for the credentialed qualification lane."
