@@ -199,14 +199,25 @@ if [ -f "${PROJECT_DIR}/Resources/chipset_signatures.json" ]; then
     cp "${PROJECT_DIR}/Resources/chipset_signatures.json" "${RESOURCES_DIR}/chipset_signatures.json"
 fi
 
-echo "[3/5] Bundling native Rust BootForge USB engine, ADB/Fastboot/Heimdall & self-contained libusb dylib..."
-if [ -f "${PROJECT_DIR}/tools/bootforgeusb" ]; then
-    cp "${PROJECT_DIR}/tools/bootforgeusb" "${MACOS_DIR}/bootforgeusb"
-    chmod +x "${MACOS_DIR}/bootforgeusb"
-elif [ -f "${BOOTFORGE_BIN}" ]; then
-    cp "${BOOTFORGE_BIN}" "${MACOS_DIR}/bootforgeusb"
-    chmod +x "${MACOS_DIR}/bootforgeusb"
+echo "[3/5] Building Universal 2 BootForge USB helper and bundling native tools..."
+BOOTFORGE_MANIFEST="${PROJECT_DIR}/libs/bootforgeusb/Cargo.toml"
+if [ ! -f "${BOOTFORGE_MANIFEST}" ]; then
+    echo "ERROR: canonical BootForge USB manifest missing: ${BOOTFORGE_MANIFEST}" >&2
+    exit 1
 fi
+command -v cargo >/dev/null 2>&1 || { echo "ERROR: cargo is required to build BootForge USB" >&2; exit 1; }
+command -v rustup >/dev/null 2>&1 || { echo "ERROR: rustup is required to install Apple targets" >&2; exit 1; }
+command -v lipo >/dev/null 2>&1 || { echo "ERROR: lipo is required for Universal 2 helper assembly" >&2; exit 1; }
+
+rustup target add x86_64-apple-darwin aarch64-apple-darwin
+BOOTFORGE_TARGET_DIR="${BUILD_ROOT}/bootforgeusb-target"
+CARGO_TARGET_DIR="${BOOTFORGE_TARGET_DIR}" cargo build --manifest-path "${BOOTFORGE_MANIFEST}" --release --target x86_64-apple-darwin --bin bootforgeusb
+CARGO_TARGET_DIR="${BOOTFORGE_TARGET_DIR}" cargo build --manifest-path "${BOOTFORGE_MANIFEST}" --release --target aarch64-apple-darwin --bin bootforgeusb
+lipo -create -output "${MACOS_DIR}/bootforgeusb" \
+    "${BOOTFORGE_TARGET_DIR}/x86_64-apple-darwin/release/bootforgeusb" \
+    "${BOOTFORGE_TARGET_DIR}/aarch64-apple-darwin/release/bootforgeusb"
+chmod +x "${MACOS_DIR}/bootforgeusb"
+lipo "${MACOS_DIR}/bootforgeusb" -verify_arch x86_64 arm64
 
 if [ -f "${PROJECT_DIR}/tools/libusb-1.0.0.dylib" ]; then
     cp "${PROJECT_DIR}/tools/libusb-1.0.0.dylib" "${FRAMEWORKS_DIR}/libusb-1.0.0.dylib"

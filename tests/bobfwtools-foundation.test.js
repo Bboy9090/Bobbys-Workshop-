@@ -18,13 +18,14 @@ describe('BobFWTools production foundation', () => {
     const tauri = readJson('src-tauri/tauri.conf.json');
 
     expect(pkg.name).toBe('bobfwtools');
-    expect(pkg.version).toBe('0.1.0');
+    expect(pkg.version).toBe('5.0.0');
+    expect(pkg.version).toBe(tauri.version);
     expect(pkg.devDependencies?.electron).toBeUndefined();
     expect(pkg.devDependencies?.['electron-builder']).toBeUndefined();
     expect(pkg.scripts?.['electron:dev']).toBeUndefined();
 
     expect(tauri.productName).toBe('BobFWTools');
-    expect(tauri.version).toBe('0.1.0');
+    expect(tauri.version).toBe('5.0.0');
     expect(tauri.identifier).toBe('com.bobbyblanco.bobfwtools');
   });
 

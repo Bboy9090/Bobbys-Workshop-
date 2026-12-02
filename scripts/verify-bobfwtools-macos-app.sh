@@ -3,7 +3,7 @@ set -euo pipefail
 
 APP_PATH="${1:-src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools.app}"
 EXPECTED_ID="com.bobbyblanco.bobfwtools"
-EXPECTED_VERSION="0.1.0"
+EXPECTED_VERSION="5.0.0"
 BIN="$APP_PATH/Contents/MacOS/bobfwtools"
 PLIST="$APP_PATH/Contents/Info.plist"
 

@@ -30,10 +30,11 @@ jobs:
       - name: Verify Universal 2 Binary Slices and Bundle Integrity
         run: |
           APP=dist/Owner-Private-Only/BobFWTools.app
-          test "$(lipo -archs "$APP/Contents/MacOS/BobFWTools")" = "x86_64 arm64"
-          test "$(lipo -archs "$APP/Contents/MacOS/bootforgeusb")" = "x86_64 arm64"
-          test "$(lipo -archs "$APP/Contents/MacOS/adb")" = "x86_64 arm64"
-          test "$(lipo -archs "$APP/Contents/MacOS/fastboot")" = "x86_64 arm64"
+          for BIN in BobFWTools bootforgeusb adb fastboot; do
+            TARGET="$APP/Contents/MacOS/$BIN"
+            echo "$BIN architectures: $(lipo -archs "$TARGET")"
+            lipo "$TARGET" -verify_arch x86_64 arm64
+          done
           test -s "$APP/Contents/Resources/chipset_signatures.json"
           codesign --verify --deep --strict --verbose=2 "$APP"
 
