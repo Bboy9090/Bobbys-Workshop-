@@ -13,8 +13,8 @@ describe('BobFWTools macOS signed release contract', () => {
     const cargo = read('src-tauri/Cargo.toml');
     expect(config.app.windows[0].title).toBe('BobFWTools Studio — Phoenix Forge Hardware & Firmware Workbench');
     expect(config.app.windows[0].title).not.toMatch(/Android Device Diagnostics$/i);
-    expect(config.bundle.shortDescription).not.toMatch(/for macOS/i);
-    expect(config.bundle.longDescription).toContain('supported desktop platforms');
+    expect(config.bundle.shortDescription).toContain('macOS, Windows, and Linux');
+    expect(config.bundle.longDescription).toContain('macOS (12.0+), Windows (10/11), and Linux');
     expect(app).toContain('Android connectivity · native USB + MTP');
     expect(pkg.description).not.toMatch(/macOS/i);
     expect(cargo).not.toContain('professional macOS Android connectivity');
