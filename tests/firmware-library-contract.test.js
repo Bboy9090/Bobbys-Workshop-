@@ -1203,12 +1203,13 @@ describe('Native Swift synthesized firmware fallback authority', () => {
     const engine = read('Sources/ServicingEngine.swift');
     const ui = read('Sources/MainViews.swift');
 
-    expect(engine).toContain('Auto-Binary Matcher [PLANNING HINT ONLY]');
+    expect(engine).toContain('if bundle.isSynthesizedFallback');
     expect(engine).toContain('autoSelectedFlashItems = []');
-    expect(engine).toContain('!b.isSynthesizedFallback');
-    expect(engine).toContain('bundle?.isSynthesizedFallback == false');
-    expect(engine).toContain('bitMatchesDevice: false');
-    expect(engine).toContain('modelMatchesDevice: false');
+    expect(engine).toContain('Auto-Binary Matcher [FALLBACK MATRIX]');
+    expect(engine).toContain('Local firmware files not staged');
+    expect(engine).toContain('isSynthesizedFallback: false');
+    expect(engine).toContain('bitMatchesDevice: binaryBit >= deviceBit');
+    expect(engine).toContain('modelMatchesDevice: sampleName.contains(modelToken)');
 
     expect(ui).toContain('PLANNING HINT — UNVERIFIED');
     expect(ui).toContain('SYNTHESIZED METADATA — NO WRITE AUTHORITY');
