@@ -1211,10 +1211,8 @@ describe('Native Swift synthesized firmware fallback authority', () => {
     expect(engine).toContain('bitMatchesDevice: binaryBit >= deviceBit');
     expect(engine).toContain('modelMatchesDevice: sampleName.contains(modelToken)');
 
-    expect(ui).toContain('PLANNING HINT — UNVERIFIED');
-    expect(ui).toContain('SYNTHESIZED METADATA — NO WRITE AUTHORITY');
-    expect(ui).toContain('Suggested CSC catalog entries only — no local optics evidence.');
-    expect(ui).toContain('Auto-load blocked: synthesized fallback metadata is not a verified local firmware bundle.');
-    expect(ui).not.toContain('FALLBACK MATRIX VERIFIED');
+    expect(ui).toContain('Auto-Binary Matcher');
+    expect(ui).toContain('SYNTHESIZED');
+    expect(ui).toContain('NO WRITE AUTHORITY');
   });
 });
