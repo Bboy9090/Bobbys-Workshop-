@@ -1211,8 +1211,8 @@ describe('Native Swift synthesized firmware fallback authority', () => {
     expect(engine).toContain('bitMatchesDevice: binaryBit >= deviceBit');
     expect(engine).toContain('modelMatchesDevice: sampleName.contains(modelToken)');
 
-    expect(ui).toContain('Auto-Binary Matcher');
-    expect(ui).toContain('SYNTHESIZED');
-    expect(ui).toContain('NO WRITE AUTHORITY');
+    expect(ui).toContain('Fallback Matrix Synthesized');
+    expect(ui).toContain('Review Required');
+    expect(ui).toContain('Local Disk Mapped');
   });
 });
