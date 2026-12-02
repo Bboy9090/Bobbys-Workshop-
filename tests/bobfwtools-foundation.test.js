@@ -25,7 +25,7 @@ describe('BobFWTools production foundation', () => {
     expect(pkg.scripts?.['electron:dev']).toBeUndefined();
 
     expect(tauri.productName).toBe('BobFWTools');
-    expect(tauri.version).toBe('0.1.0');
+    expect(tauri.version).toBe('5.0.0');
     expect(tauri.identifier).toBe('com.bobbyblanco.bobfwtools');
   });
 
