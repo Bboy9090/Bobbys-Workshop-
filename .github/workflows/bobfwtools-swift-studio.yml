@@ -33,7 +33,7 @@ jobs:
           for BIN in BobFWTools bootforgeusb adb fastboot; do
             TARGET="$APP/Contents/MacOS/$BIN"
             echo "$BIN architectures: $(lipo -archs "$TARGET")"
-            lipo -verify_arch x86_64 arm64 "$TARGET"
+            lipo "$TARGET" -verify_arch x86_64 arm64
           done
           test -s "$APP/Contents/Resources/chipset_signatures.json"
           codesign --verify --deep --strict --verbose=2 "$APP"
