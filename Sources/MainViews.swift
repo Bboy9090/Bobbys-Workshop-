@@ -6337,6 +6337,7 @@ struct DeveloperWorkbenchView: View {
     @ObservedObject var engine: ServicingEngine
     @State private var selectedApkPath: String = ""
     @State private var deploymentStatus: String = "Idle"
+    @State private var confirmDebloat: Bool = false
     @State private var searchPattern: String = ""
     @State private var selectedLocale: String = "en-US"
 
@@ -6480,12 +6481,27 @@ struct DeveloperWorkbenchView: View {
                             .disabled(!engine.devices.contains { $0.transport == .adb })
 
                             Button {
-                                Task { await debloat.uninstallSelected() }
+                                confirmDebloat = true
                             } label: {
                                 Label("Run 1-Click Debloat (Strip Selected)", systemImage: "sparkles")
                             }
                             .buttonStyle(.borderedProminent)
                             .disabled(!engine.devices.contains { $0.transport == .adb } || debloat.selectedIds.isEmpty)
+                            .confirmationDialog(
+                                "Uninstall these packages for user 0?",
+                                isPresented: $confirmDebloat,
+                                titleVisibility: .visible
+                            ) {
+                                Button("Uninstall \(debloat.registry.filter { debloat.selectedIds.contains($0.packageId) && $0.isInstalled }.count) Packages", role: .destructive) {
+                                    Task { await debloat.uninstallSelected() }
+                                }
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text(debloat.registry
+                                    .filter { debloat.selectedIds.contains($0.packageId) && $0.isInstalled }
+                                    .map { $0.packageId }
+                                    .joined(separator: "\n") + "\n\nRuns: adb shell pm uninstall -k --user 0 <package>. Restore is available per package.")
+                            }
 
                             Spacer()
 
