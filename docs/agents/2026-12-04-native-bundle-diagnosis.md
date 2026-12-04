@@ -1,0 +1,2 @@
+# Native bundle qualification
+Parent b745b9bb669b4dc181e8462f6cb1c8ca526695bd; PR #357. Run 46646832662 failed without identifying the binary. Collect architecture observations and explicit failures for all four required executables plus resource and signature gates. Any failure still blocks packaging. Preserve GUI and owner/Store separation; no binary replacement, signing change or Store upload. New lineage PR #361 must be reconciled before integration; its authority decisions are not overwritten. Fresh runner execution required. Central queue not accessed.

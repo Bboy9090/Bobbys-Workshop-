@@ -30,12 +30,34 @@ jobs:
       - name: Verify Universal 2 Binary Slices and Bundle Integrity
         run: |
           APP=dist/Owner-Private-Only/BobFWTools.app
-          lipo "$APP/Contents/MacOS/BobFWTools" -verify_arch x86_64 arm64
-          lipo "$APP/Contents/MacOS/bootforgeusb" -verify_arch x86_64 arm64
-          lipo "$APP/Contents/MacOS/adb" -verify_arch x86_64 arm64
-          lipo "$APP/Contents/MacOS/fastboot" -verify_arch x86_64 arm64
-          test -s "$APP/Contents/Resources/chipset_signatures.json"
-          codesign --verify --deep --strict --verbose=2 "$APP"
+          failed=0
+          for name in BobFWTools bootforgeusb adb fastboot; do
+            binary="$APP/Contents/MacOS/$name"
+            echo "Inspecting $name"
+            if [[ ! -f "$binary" ]]; then
+              echo "::error::Missing required executable: $name"
+              failed=1
+              continue
+            fi
+            file "$binary"
+            if ! lipo "$binary" -archs; then
+              echo "::error::Cannot read architectures: $name"
+              failed=1
+            fi
+            if ! lipo "$binary" -verify_arch x86_64 arm64; then
+              echo "::error::Missing required Universal 2 architecture: $name"
+              failed=1
+            fi
+          done
+          if ! test -s "$APP/Contents/Resources/chipset_signatures.json"; then
+            echo "::error::Missing chipset signatures resource"
+            failed=1
+          fi
+          if ! codesign --verify --deep --strict --verbose=2 "$APP"; then
+            echo "::error::Bundle signature verification failed"
+            failed=1
+          fi
+          exit "$failed"
 
       - name: Upload Owner Private macOS Archive
         uses: actions/upload-artifact@v4
