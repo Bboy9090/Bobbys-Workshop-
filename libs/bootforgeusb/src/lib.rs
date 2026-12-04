@@ -7,7 +7,6 @@ pub mod firmware_catalog;
 pub mod firmware_manifest;
 pub mod hardware_service;
 pub mod model;
-pub mod mtk_brom;
 pub mod planner;
 pub mod preflight;
 pub mod recovery;
@@ -18,8 +17,6 @@ pub mod transport;
 pub mod transfer_preflight;
 pub mod stream_schedule;
 pub mod read_benchmark;
-pub mod phoenix_sanctum;
-pub mod trapdoor;
 pub mod workflow_catalog;
 
 use model::DeviceRecord;

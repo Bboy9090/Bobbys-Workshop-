@@ -31,21 +31,23 @@ jobs:
         run: |
           APP=dist/Owner-Private-Only/BobFWTools.app
           failed=0
-          for name in BobFWTools bootforgeusb adb fastboot; do
-            binary="$APP/Contents/MacOS/$name"
-            echo "Inspecting $name"
-            if [[ ! -f "$binary" ]]; then
-              echo "::error::Missing required executable: $name"
+          for BIN in BobFWTools bootforgeusb adb fastboot; do
+            TARGET="$APP/Contents/MacOS/$BIN"
+            echo "Inspecting $BIN"
+            if [[ ! -f "$TARGET" ]]; then
+              echo "::error::Missing required executable: $BIN"
               failed=1
               continue
             fi
-            file "$binary"
-            if ! lipo "$binary" -archs; then
-              echo "::error::Cannot read architectures: $name"
+            file "$TARGET"
+            if ! ARCHS="$(lipo -archs "$TARGET")"; then
+              echo "::error::Cannot read architectures: $BIN"
               failed=1
+            else
+              echo "$BIN architectures: $ARCHS"
             fi
-            if ! lipo "$binary" -verify_arch x86_64 arm64; then
-              echo "::error::Missing required Universal 2 architecture: $name"
+            if ! lipo "$TARGET" -verify_arch x86_64 arm64; then
+              echo "::error::Missing required Universal 2 architecture: $BIN"
               failed=1
             fi
           done
