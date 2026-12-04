@@ -8767,13 +8767,21 @@ final class AutomatedDebloatEngine: ObservableObject {
             }
         }
         progress = 1.0
-        statusMessage = "✔ Successfully optimized device. Stripped \(count) bloat packages."
-        engine.log(.success, "✔ Debloat completed: \(count) packages removed for user 0.")
+        if count == targets.count {
+            statusMessage = "✔ Removed \(count) of \(targets.count) selected packages for user 0."
+            engine.log(.success, "✔ Debloat completed: \(count) of \(targets.count) packages removed for user 0.")
+        } else if count == 0 {
+            statusMessage = "✖ Debloat failed: 0 of \(targets.count) selected packages were removed. See the log for adb output."
+            engine.log(.error, "✖ Debloat failed: 0 of \(targets.count) packages removed for user 0.")
+        } else {
+            statusMessage = "⚠ Partial debloat: \(count) of \(targets.count) selected packages removed. See the log for failures."
+            engine.log(.warning, "⚠ Debloat partial: \(count) of \(targets.count) packages removed for user 0.")
+        }
         engine.recordJob(
             workflowId: "adb.debloat_batch",
-            title: "Automated Device Debloat (\(count) packages)",
-            verified: count > 0,
-            summary: "Stripped \(count) carrier/OEM bloat packages for profile 0",
+            title: "Automated Device Debloat (\(count) of \(targets.count) packages)",
+            verified: count == targets.count,
+            summary: "Removed \(count) of \(targets.count) selected packages for user 0",
             evidence: targets.map { $0.packageId }
         )
     }

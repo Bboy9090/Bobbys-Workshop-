@@ -20,7 +20,7 @@ jobs:
           brew install libusb
           brew install --cask android-platform-tools
 
-      - name: Build BobFWTools Studio Universal 2 App & Packages
+      - name: Build BobFWTools Studio owner candidate only
         env:
           BOBFWTOOLS_INSTALL_TO_APPLICATIONS: "0"
         run: |
@@ -30,13 +30,36 @@ jobs:
       - name: Verify Universal 2 Binary Slices and Bundle Integrity
         run: |
           APP=dist/Owner-Private-Only/BobFWTools.app
+          failed=0
           for BIN in BobFWTools bootforgeusb adb fastboot; do
             TARGET="$APP/Contents/MacOS/$BIN"
-            echo "$BIN architectures: $(lipo -archs "$TARGET")"
-            lipo "$TARGET" -verify_arch x86_64 arm64
+            echo "Inspecting $BIN"
+            if [[ ! -f "$TARGET" ]]; then
+              echo "::error::Missing required executable: $BIN"
+              failed=1
+              continue
+            fi
+            file "$TARGET"
+            if ! ARCHS="$(lipo -archs "$TARGET")"; then
+              echo "::error::Cannot read architectures: $BIN"
+              failed=1
+            else
+              echo "$BIN architectures: $ARCHS"
+            fi
+            if ! lipo "$TARGET" -verify_arch x86_64 arm64; then
+              echo "::error::Missing required Universal 2 architecture: $BIN"
+              failed=1
+            fi
           done
-          test -s "$APP/Contents/Resources/chipset_signatures.json"
-          codesign --verify --deep --strict --verbose=2 "$APP"
+          if ! test -s "$APP/Contents/Resources/chipset_signatures.json"; then
+            echo "::error::Missing chipset signatures resource"
+            failed=1
+          fi
+          if ! codesign --verify --deep --strict --verbose=2 "$APP"; then
+            echo "::error::Bundle signature verification failed"
+            failed=1
+          fi
+          exit "$failed"
 
       - name: Upload Owner Private macOS Archive
         uses: actions/upload-artifact@v4
@@ -45,9 +68,3 @@ jobs:
           path: dist/Owner-Private-Only/BobFWTools-Owner-Private-macOS.zip
           if-no-files-found: error
 
-      - name: Upload Store Submission macOS Archive
-        uses: actions/upload-artifact@v4
-        with:
-          name: BobFWTools-Store-Submission-macOS
-          path: dist/Store-Submission/BobFWTools-Store-Submission-macOS.zip
-          if-no-files-found: error
