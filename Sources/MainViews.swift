@@ -1618,11 +1618,11 @@ struct OwnerProVaultView: View {
                 ModuleHeader(
                     title: "Owner Pro Vault — A12+ iOS, Galaxy S/Z/A/Tab, MediaTek & Unisoc (SPD)",
                     subtitle: engine.isProUnlocked
-                        ? "Full unlocked owner build — zero paywalls, zero credit gates, and full local hardware coverage"
+                        ? "Verified Ed25519 Pro License Active — Owner-authorized hardware diagnostics & servicing enabled"
                         : "Store Edition Preview — Free tier diagnostics are active; Pro Vault modules require BobFWTools Pro activation"
                 )
                 Spacer()
-                Label(engine.isProUnlocked ? "ALL PRO MODULES UNLOCKED" : "STORE PAYWALL ACTIVE", systemImage: engine.isProUnlocked ? "lock.open.fill" : "lock.fill")
+                Label(engine.isProUnlocked ? "PRO LICENSE VERIFIED" : "FREE TIER ACTIVE", systemImage: engine.isProUnlocked ? "lock.open.fill" : "lock.fill")
                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                     .padding(.horizontal, 10)
                     .padding(.vertical, 6)
@@ -1637,14 +1637,6 @@ struct OwnerProVaultView: View {
                             .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                             .foregroundColor(engine.isProUnlocked ? .green : .orange)
                         Spacer()
-                        #if !STORE_EDITION
-                        Button("Mint & Sign Ed25519 Customer Token") {
-                            let token = CryptographicLicenseVerifier.generateSignedToken(holder: "Authorized Pro Shop")
-                            licenseKeyInput = token
-                            _ = engine.verifyAndActivateLicenseToken(token)
-                        }
-                        .controlSize(.small)
-                        #endif
                     }
 
                     HStack(spacing: 10) {
@@ -2255,7 +2247,7 @@ struct SamFwEmulationWorkbenchCard: View {
     ]
 
     var body: some View {
-        GroupBox(label: Label("Samsung Professional Servicing Workbench (SamFw Architecture)", systemImage: "wrench.and.screwdriver.fill")) {
+        GroupBox(label: Label("Samsung AT & CSC Servicing Workbench (Owner-Authorized)", systemImage: "wrench.and.screwdriver.fill")) {
             VStack(alignment: .leading, spacing: 12) {
                 // Segmented Picker
                 Picker("", selection: $selectedTab) {
@@ -2507,18 +2499,18 @@ struct SamFwEmulationWorkbenchCard: View {
     }
 }
 
-// MARK: - Apple Component Verification & Battery Telemetry Studio Card (3uTools alternative on macOS)
+// MARK: - Apple Component Verification & Battery Telemetry Studio Card
 
 struct AppleHardwareAuditStudioCard: View {
     @ObservedObject var engine: ServicingEngine
 
     var body: some View {
-        GroupBox(label: Label("Apple Component Verification & Battery Telemetry Studio (3uTools Engine)", systemImage: "stethoscope")) {
+        GroupBox(label: Label("Apple Component Verification & Battery Telemetry Studio", systemImage: "stethoscope")) {
             VStack(alignment: .leading, spacing: 12) {
                 // Action Header Bar
                 HStack(alignment: .center) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Comprehensive Hardware Audit & Anti-Tampering Inspection")
+                        Text("Comprehensive Hardware Audit & Component Serial Inspection")
                             .font(.system(size: 12, weight: .bold))
                         Text("Verifies physical battery cycle degradation, current/design mAh, factory logic board serial matching & crash logs.")
                             .font(.system(size: 10.5))
@@ -2531,7 +2523,7 @@ struct AppleHardwareAuditStudioCard: View {
                         if engine.isAuditingAppleHardware {
                             ProgressView().controlSize(.small).padding(.trailing, 2)
                         }
-                        Label("Run 3uTools-Grade Hardware Audit", systemImage: "sparkles")
+                        Label("Run OEM Hardware & Panic Audit", systemImage: "sparkles")
                             .font(.system(size: 11, weight: .semibold))
                     }
                     .buttonStyle(.borderedProminent)
@@ -2637,7 +2629,7 @@ struct AppleHardwareAuditStudioCard: View {
                     .padding(8)
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color(NSColor.controlBackgroundColor)))
 
-                    // Apple Kernel Panic Log Hardware Fault Diagnosis (3uTools Killer)
+                    // Apple Kernel Panic Log Hardware Fault Diagnosis (Hardware Fault Triage)
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text("Apple Kernel Panic Log Hardware Fault Diagnosis:")
@@ -2696,7 +2688,7 @@ struct AppleHardwareAuditStudioCard: View {
                     HStack(spacing: 10) {
                         Image(systemName: "info.circle")
                             .foregroundColor(.secondary)
-                        Text("Connect an iPhone or iPad via USB and click 'Run 3uTools-Grade Hardware Audit' to analyze battery wear, inspect OEM serials, and decrypt panic logs.")
+                        Text("Connect an iPhone or iPad via USB and click 'Run OEM Hardware & Panic Audit' to analyze battery wear, inspect OEM serials, and parse panic logs.")
                             .font(.system(size: 11))
                             .foregroundColor(.secondary)
                     }
@@ -3528,7 +3520,7 @@ struct SamsungSuiteView: View {
             // Section 0A: Download Mode Screen Telemetry & Security Counter Decoder
             SamsungDownloadScreenTelemetryCard(engine: engine)
 
-            // Section 0B: Samsung Professional Servicing Workbench (SamFw Architecture)
+            // Section 0B: Samsung Professional Servicing Workbench (Owner-Authorized)
             SamFwEmulationWorkbenchCard(engine: engine)
 
             // Section 0C: Hardware Test-Point Pinout & Schematics Database
@@ -5010,7 +5002,7 @@ struct AppleServicingView: View {
                 .padding(8)
             }
 
-            // Apple Component Verification & Battery Telemetry Studio (3uTools Engine)
+            // Apple Component Verification & Battery Telemetry Studio (OEM Telemetry)
             AppleHardwareAuditStudioCard(engine: engine)
 
             // Apple Enterprise Supervision & Enrollment Clearance Preflight

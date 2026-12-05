@@ -9,10 +9,10 @@ except ImportError:
         def __init__(self, mock_mode=True): self.mock_mode = mock_mode
         def poll_active_devices(self):
             return [
-                {"name": "iPhone X (A11)", "protocol": "Apple DFU (Checkm8)", "serial": "05AC:1227", "category": "Mobile"},
-                {"name": "Nintendo Switch (V1)", "protocol": "Tegra RCM (Payload)", "serial": "0955:7321", "category": "Gaming"},
-                {"name": "DJI Mavic 3 (Mainboard)", "protocol": "UART/JTAG Bridge (FT232H)", "serial": "0403:6014", "category": "IoT/Embedded"},
-                {"name": "Apple Watch S9 (iBus)", "protocol": "AWRT Diagnostic Port", "serial": "05AC:1281", "category": "Wearable"}
+                {"name": "iPhone (USB DFU)", "protocol": "Apple USB DFU Mode (Read-Only)", "serial": "05AC:1227", "category": "Mobile"},
+                {"name": "Handheld Console", "protocol": "USB Recovery Descriptor", "serial": "0955:7321", "category": "Gaming"},
+                {"name": "Embedded Mainboard", "protocol": "UART Bridge (FT232H)", "serial": "0403:6014", "category": "IoT/Embedded"},
+                {"name": "Apple Watch (Diagnostic)", "protocol": "Diagnostic Port (Read-Only)", "serial": "05AC:1281", "category": "Wearable"}
             ]
 
 class PhoenixIntegrator:
@@ -29,22 +29,19 @@ class PhoenixIntegrator:
         for dev in detected_hardware:
             print(f"[+] CONNECTION LOCKED: {dev['name']} [{dev['category']}]")
             
-            # Context-specific logic routing
-            if dev['category'] == "Mobile" and "Apple" in dev['name']:
-                # DFU / Lockdown Proxy logic
-                dev['status'] = 'Awaiting Checkm8 Payload'
-                dev['exploit'] = 'Checkm8 / USBMuxd Proxy'
-            elif dev['category'] == "Gaming" and "Switch" in dev['name']:
-                # Tegra RCM RCM logic
-                dev['status'] = 'RCM Mode Active'
-                dev['exploit'] = 'Fusée Gelée (Bit-smelt)'
+            # Context-specific read-only diagnostic routing
+            if dev['category'] == "Mobile" and "iPhone" in dev['name']:
+                dev['status'] = 'DFU Descriptor Enumerated (Read-Only)'
+                dev['diagnostic_mode'] = 'USB DFU / Recovery Inspection'
+            elif dev['category'] == "Gaming":
+                dev['status'] = 'Recovery Descriptor Enumerated'
+                dev['diagnostic_mode'] = 'Read-Only USB Descriptor Check'
             elif dev['category'] == "IoT/Embedded":
-                # Raw Serial Bridge logic
-                dev['status'] = 'JTAG Bridge Offline'
-                dev['exploit'] = 'SPI Flash-Dump (Hex-Edit ready)'
+                dev['status'] = 'Serial Bridge Offline'
+                dev['diagnostic_mode'] = 'Read-Only UART Telemetry'
             elif dev['category'] == "Wearable":
-                dev['status'] = 'iBus Authorized'
-                dev['exploit'] = 'AWRT Sync (watchOS Restore)'
+                dev['status'] = 'Diagnostic Port Enumerated'
+                dev['diagnostic_mode'] = 'Read-Only Diagnostic Sync'
                 
             routed_sessions.append(dev)
                 

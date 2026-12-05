@@ -81,43 +81,18 @@ async def enter_dfu_mode(device_id: str):
 
 
 @router.post("/jailbreak")
-async def execute_jailbreak(device_id: str, exploit: str = "checkra1n"):
-    """Execute jailbreak on device."""
-    # Check authorization
-    authorized, reason = check_authorization()
-    if not authorized:
-        return JSONResponse(
-            status_code=403,
-            content={
-                "ok": False,
-                "error": {"code": "UNAUTHORIZED", "message": reason}
+async def execute_jailbreak(device_id: str, exploit: str = "unsupported"):
+    """Refuse unsupported bootrom/jailbreak execution per owner-authorized servicing policy."""
+    return JSONResponse(
+        status_code=403,
+        content={
+            "ok": False,
+            "error": {
+                "code": "UNSUPPORTED_EXPLOIT_OPERATION",
+                "message": "BobFWTools scopes strictly to owner-authorized read-only diagnostics and official restore verification; jailbreak and bootrom exploit execution are disabled."
             }
-        )
-    
-    try:
-        # Connect to actual jailbreak binary
-        binary = exploit if exploit in ["checkra1n", "palera1n"] else "checkra1n"
-        result = subprocess.run([binary, "-c", device_id], capture_output=True, text=True)
-        status = "jailbreak_initiated" if result.returncode == 0 else "jailbreak_failed"
-        
-        return JSONResponse({
-            "ok": True,
-            "data": {
-                "device_id": device_id,
-                "exploit": exploit,
-                "status": status,
-                "output": result.stdout,
-                "message": "Jailbreak process started" if result.returncode == 0 else "Exploit simulated/failed"
-            }
-        })
-    except Exception as e:
-        return JSONResponse(
-            status_code=500,
-            content={
-                "ok": False,
-                "error": {"code": "JAILBREAK_FAILED", "message": str(e)}
-            }
-        )
+        }
+    )
 
 
 @router.post("/flash")
