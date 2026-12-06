@@ -1,12 +1,13 @@
-# Phoenix Core & BobFWTools Studio (Bobby's Workshop v5.0.0)
+# BobFWTools Studio — Bobby's Workshop v5.0.0
 
-Phoenix Core is a cross-platform mobile hardware diagnostics, USB descriptor telemetry, OS deployment, and firmware servicing platform spanning **macOS (12.0 Monterey through Tahoe)**, **Windows (10/11)**, and **Linux**.
+BobFWTools Studio is the active cross-platform mobile hardware diagnostics, USB descriptor telemetry, and authorized firmware-servicing desktop product spanning **macOS (12.0 Monterey through Tahoe)**, **Windows (10/11)**, and **Linux**. Phoenix Core names remain in internal/supporting modules where compatibility requires them.
 
 ---
 
 ## 🚀 Primary Workbenches & Modules
 
-- **[`bobbys-workshop/`](bobbys-workshop/)**: **BobFWTools Studio (Bobby's Workshop)** — Native macOS Universal 2 (`arm64` + `x86_64`) SwiftUI/AppKit Studio + cross-platform Tauri v2/Rust desktop suite powered by `bootforgeusb`.
+- **Root workspace (`Sources/`, `src-tauri/`, `libs/bootforgeusb/`)**: active BobFWTools product authority — native macOS Universal 2 (`arm64` + `x86_64`) SwiftUI/AppKit Studio plus the cross-platform Tauri v2/Rust desktop suite.
+- **[`bobbys-workshop/`](bobbys-workshop/)**: preserved divergent legacy/reference lineage pending explicit Mac UX and feature-parity comparison. It is not the active CI/store authority.
 - **[`store_packaging/`](store_packaging/)**: Official Store & Distribution manifests for **Mac App Store / Notarized DMG** (`macos/`), **Microsoft Store MSIX & WinGet** (`windows/`), and **Linux AppDir / Snap / Flatpak / udev** (`linux/`).
 - **[`backend/`](backend/)**: Central FastAPI hardware discovery and imaging orchestration service.
 - **[`src/`](src/)**: Python CLI & PyQt6 desktop recovery/imaging engine.
@@ -31,27 +32,26 @@ Phoenix Core is a cross-platform mobile hardware diagnostics, USB descriptor tel
 ### 1. Native macOS Studio (`BobFWTools.app` — macOS 12.0+)
 ```bash
 # Build Universal 2 (x86_64 + arm64) Owner & Store Submission bundles
-rm -rf /tmp/swift-module-cache && cd bobbys-workshop && ./build_app.sh
+rm -rf /tmp/swift-module-cache && ./build_app.sh
 
 # Launch installed app
 open /Applications/BobFWTools.app
 ```
 Outputs:
 - Installed Runtime: `/Applications/BobFWTools.app`
-- Owner Standalone Archive: `bobbys-workshop/dist/Owner-Private-Only/BobFWTools-Owner-Private-macOS.zip`
-- Mac App Store Submission Archive (`-DSTORE_EDITION`): `bobbys-workshop/dist/Store-Submission/BobFWTools-Store-Submission-macOS.zip`
+- Owner Standalone Archive: `dist/Owner-Private-Only/BobFWTools-Owner-Private-macOS.zip`
+- Mac App Store Submission Archive (`-DSTORE_EDITION`): `dist/Store-Submission/BobFWTools-Store-Submission-macOS.zip`
 
 ### 2. Native Rust `bootforgeusb` CLI Scanner
 ```bash
-cd bobbys-workshop/libs/bootforgeusb
+cd libs/bootforgeusb
 cargo build --release --bin bootforgeusb
 ./target/release/bootforgeusb scan
 ```
 
 ### 3. Cross-Platform Tauri Desktop Build (Windows / Linux / macOS)
 ```bash
-cd bobbys-workshop
-npm install
+npm ci
 npm run bobfw:test
 npm run tauri:build:windows   # Windows MSI + NSIS
 npm run tauri:build:macos     # macOS Universal
@@ -77,6 +77,10 @@ python3 -m pytest tests/
 cargo build -p phoenix-core -p phoenix-safety -p phoenix-fs-fat32 -p phoenix-host-linux -p phoenix-host-macos -p phoenix-bootloader-core -p phoenix-wim
 cargo test -p phoenix-core -p phoenix-safety -p phoenix-fs-fat32 -p phoenix-host-linux -p phoenix-host-macos -p phoenix-bootloader-core -p phoenix-wim
 ```
+
+---
+
+For the authoritative build/package boundaries and preserved nested lineage, see [`docs/release/BOBFWTOOLS_RUNTIME_LINEAGE_AUTHORITY.md`](docs/release/BOBFWTOOLS_RUNTIME_LINEAGE_AUTHORITY.md).
 
 ---
 
