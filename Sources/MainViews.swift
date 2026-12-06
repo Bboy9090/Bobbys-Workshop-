@@ -239,7 +239,8 @@ struct MainStudioView: View {
                                 BackendBadge(name: "Android ADB", path: engine.toolPaths["adb"]!)
                                 BackendBadge(name: "Fastboot", path: engine.toolPaths["fastboot"]!)
                                 BackendBadge(name: "Heimdall (Odin)", path: engine.toolPaths["heimdall"]!)
-                                BackendBadge(name: "libimobiledevice", path: engine.toolPaths["ideviceinfo"]!)
+                                BackendBadge(name: "libimobiledevice (ideviceinfo)", path: engine.toolPaths["ideviceinfo"]!)
+                                BackendBadge(name: "irecovery (DFU/Recovery)", path: engine.toolPaths["irecovery"]!)
                             }
                             .padding(10)
                             .background(
@@ -558,6 +559,14 @@ struct BackendBadge: View {
         return FileManager.default.isExecutableFile(atPath: path)
     }
 
+    /// Installation source only; says nothing about whether a device is attached.
+    var statusLabel: String {
+        if isDeviceNode {
+            return isInstalled ? "Port present" : "No port"
+        }
+        return ServicingEngine.toolSource(forPath: path)
+    }
+
     var body: some View {
         HStack(spacing: 6) {
             Circle()
@@ -566,7 +575,7 @@ struct BackendBadge: View {
             Text(name)
                 .font(.system(size: 11, weight: .medium))
             Spacer()
-            Text(isInstalled ? "Active" : "Standby")
+            Text(statusLabel)
                 .font(.system(size: 10))
                 .foregroundColor(.secondary)
         }

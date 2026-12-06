@@ -205,6 +205,18 @@ for TOOL in adb fastboot heimdall samloader; do
     fi
 done
 
+# Owner build only: libimobiledevice/libirecovery tools are bundled ONLY when a
+# self-contained copy is placed in tools/. System (Homebrew) copies are never
+# copied in, because they link absolute dylib paths that break on other Macs;
+# the app resolves those at runtime from /opt/homebrew/bin or /usr/local/bin.
+# The Mac App Store candidate (store-diagnostics/) never contains these tools.
+for TOOL in ideviceinfo idevice_id idevicepair irecovery; do
+    if [ -f "${PROJECT_DIR}/tools/${TOOL}" ]; then
+        cp "${PROJECT_DIR}/tools/${TOOL}" "${MACOS_DIR}/${TOOL}"
+        chmod +x "${MACOS_DIR}/${TOOL}"
+    fi
+done
+
 if [ -f "${PROJECT_DIR}/tools/payload_dumper.py" ]; then
     cp "${PROJECT_DIR}/tools/payload_dumper.py" "${RESOURCES_DIR}/payload_dumper.py"
     chmod +x "${RESOURCES_DIR}/payload_dumper.py"
