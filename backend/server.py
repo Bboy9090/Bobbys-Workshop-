@@ -169,20 +169,11 @@ async def execute_mtk_glitch(request: RollbackRequest, _auth: bool = Depends(req
 
 @app.post("/api/execution/apple-exploit")
 async def execute_apple_exploit(request: AppleExecutionRequest, _auth: bool = Depends(require_secret_room_passcode)):
-    """Targeted Apple silicon exploitation (Checkm8 or USBMuxd)."""
-    try:
-        engine = AppleSiliconEngine(request.device_id)
-        if request.vector == "checkm8":
-            success = engine.execute_checkm8_exploit()
-        else:
-            success = engine.establish_lockdownd_tunnel(request.pairing_record)
-            
-        if success:
-            return {"status": "unlocked", "message": f"Apple Silicon Vector {request.vector.upper()} Executed."}
-        else:
-            raise HTTPException(status_code=500, detail="Exploit failed.")
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=f"Fatal Apple Exploit error: {str(e)}")
+    """Refuse unsupported Apple silicon exploitation; expose read-only DFU inspection only."""
+    raise HTTPException(
+        status_code=403,
+        detail="UNSUPPORTED_EXPLOIT_OPERATION: Bootrom and lockdownd bypass vectors are disabled; use read-only USB diagnostics."
+    )
 
 @app.post("/api/execution/wearable-exploit")
 async def execute_wearable_exploit(request: WearableExecutionRequest, _auth: bool = Depends(require_secret_room_passcode)):

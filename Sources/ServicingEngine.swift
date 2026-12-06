@@ -940,7 +940,7 @@ public struct AppleCloudFirmwareCandidate: Identifiable, Hashable {
     }
 }
 
-// MARK: - Pillar 3: Apple Component Verification & Battery Telemetry Models (3uTools alternative on macOS)
+// MARK: - Pillar 3: Apple Component Verification & Battery Telemetry Models (OEM Hardware Telemetry)
 
 public struct ComponentAuditItem: Identifiable, Hashable {
     public let id: String
@@ -1230,7 +1230,7 @@ public struct HardwareTestPointEntry: Identifiable, Hashable {
             pinoutInstructions: "1. Disconnect battery flex cable.\n2. Locate the gold circular pad labeled 'CLK' directly to the right of the UFS flash storage metal shield.\n3. Short the CLK pad to the nearest RF shield GND frame with curved micro-tweezers.\n4. Connect Type-C USB cable to Mac while holding the short.\n5. Release short immediately after macOS recognizes MTK BROM port.",
             motherboardDiagramSymbol: "cpu.fill",
             testPointGndShortTarget: "CLK pad -> RF Shield Frame GND",
-            referenceOemTools: "SamFw / UnlockTool MTK BROM Protocol"
+            referenceOemTools: "Standard MediaTek USB VCOM / BROM Diagnostics"
         ),
         HardwareTestPointEntry(
             id: "tp_a15",
@@ -1241,7 +1241,7 @@ public struct HardwareTestPointEntry: Identifiable, Hashable {
             pinoutInstructions: "1. Disconnect battery.\n2. Short TP1 (adjacent to sub-board FPC connector) to screw chassis ground.\n3. Insert USB Type-C cable.\n4. Handshake completes in 800ms.",
             motherboardDiagramSymbol: "wrench.and.screwdriver.fill",
             testPointGndShortTarget: "TP1 -> Chassis Screw Ground",
-            referenceOemTools: "Chimera / Pandora MTK Agent"
+            referenceOemTools: "Authorized MediaTek Preloader / BROM Handshake"
         ),
         HardwareTestPointEntry(
             id: "tp_s24_ultra",
@@ -1252,7 +1252,7 @@ public struct HardwareTestPointEntry: Identifiable, Hashable {
             pinoutInstructions: "1. Remove rear glass and wireless charging coil.\n2. Short the twin gold test pads (EDL_DP / GND) located 3mm above the SIM tray socket.\n3. Connect USB cable. Target enumerates as Qualcomm HS-USB QDLoader 9008 on USB CDC-ACM.",
             motherboardDiagramSymbol: "bolt.shield.fill",
             testPointGndShortTarget: "EDL_DP -> GND Pad",
-            referenceOemTools: "QFIL / Sahara Firehose Engine"
+            referenceOemTools: "Qualcomm Sahara / Firehose 9008 Diagnostics"
         ),
         HardwareTestPointEntry(
             id: "tp_redmi_note12",
@@ -1263,7 +1263,7 @@ public struct HardwareTestPointEntry: Identifiable, Hashable {
             pinoutInstructions: "1. Disconnect battery connector.\n2. Short two test points situated between the main PMIC and volume key FPC header.\n3. Plug USB cable into host Mac. Target boots directly into 9008 emergency RAM stage.",
             motherboardDiagramSymbol: "waveform.path.ecg",
             testPointGndShortTarget: "TP1 -> TP2 (Twin EDL Bridge)",
-            referenceOemTools: "MiFlash / UnlockTool EDL"
+            referenceOemTools: "Authorized Qualcomm Sahara / Firehose 9008 Diagnostics"
         ),
         HardwareTestPointEntry(
             id: "tp_moto_g",
@@ -1471,38 +1471,11 @@ final class HardwareLogProtector {
 // MARK: - Asymmetric Ed25519 Cryptographic License Verifier (CryptoKit Curve25519.Signing)
 
 struct CryptographicLicenseVerifier {
-    // Public verification key embedded in both editions (32-byte Ed25519 public key)
+    // Public verification key embedded in all builds (32-byte Ed25519 public key v6; private key is air-gapped offline)
     private static let publicKeyBytes: [UInt8] = [
-        167, 70, 143, 131, 240, 32, 90, 45, 201, 164, 204, 102, 63, 86, 222, 217,
-        130, 225, 55, 88, 50, 193, 121, 62, 41, 22, 141, 6, 52, 191, 152, 254
+        105, 87, 224, 240, 136, 85, 254, 142, 65, 80, 86, 138, 104, 171, 231, 12,
+        108, 55, 182, 86, 223, 95, 164, 22, 103, 8, 16, 4, 33, 39, 69, 192
     ]
-
-    #if !STORE_EDITION
-    // Private Owner signing authority — ONLY compiled into your private Owner build, NEVER compiled into Store builds
-    static func generateSignedToken(holder: String, tier: String = "PRO-OWNER", expiresAt: Date = Date().addingTimeInterval(365 * 86400)) -> String {
-        let seed = Data(SHA256.hash(data: Data("BobFWTools-PhoenixForge-Owner-Ed25519-Seed-v5".utf8)))
-        guard let privateKey = try? Curve25519.Signing.PrivateKey(rawRepresentation: seed) else {
-            return ""
-        }
-        let payloadDict: [String: String] = [
-            "holder": holder,
-            "tier": tier,
-            "exp": String(Int(expiresAt.timeIntervalSince1970)),
-            "iss": "com.bobbyblanco.bobfwtools"
-        ]
-        let payloadData = (try? JSONSerialization.data(withJSONObject: payloadDict, options: [.sortedKeys])) ?? Data()
-        let b64Payload = payloadData.base64EncodedString()
-            .replacingOccurrences(of: "+", with: "-")
-            .replacingOccurrences(of: "/", with: "_")
-            .replacingOccurrences(of: "=", with: "")
-
-        guard let signature = try? privateKey.signature(for: Data(b64Payload.utf8)) else {
-            return ""
-        }
-        let sigHex = signature.map { String(format: "%02x", $0) }.joined()
-        return "BOBFW.\(b64Payload).\(sigHex)"
-    }
-    #endif
 
     static func verifyToken(_ token: String) -> (valid: Bool, summary: String) {
         let trimmed = token.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -2260,11 +2233,7 @@ final class ServicingEngine: ObservableObject {
     }
 
     var isProUnlocked: Bool {
-        #if STORE_EDITION
-        return storeProLicenseActivated
-        #else
-        return true
-        #endif
+        storeProLicenseActivated
     }
 
     let platformCatalog: [SupportedPlatformCatalogItem] = [
@@ -2516,34 +2485,19 @@ final class ServicingEngine: ObservableObject {
         }
 
         let licenseURL = appSupportDir.appendingPathComponent("license.token")
-        #if STORE_EDITION
         let storeLicenseURL = appSupportDir.appendingPathComponent("store-license.token")
-        if let savedToken = try? String(contentsOf: storeLicenseURL, encoding: .utf8) {
-            signedLicenseToken = savedToken
+        let candidateToken = (try? String(contentsOf: storeLicenseURL, encoding: .utf8))
+            ?? (try? String(contentsOf: licenseURL, encoding: .utf8))
+        if let savedToken = candidateToken {
             let check = CryptographicLicenseVerifier.verifyToken(savedToken)
+            signedLicenseToken = check.valid ? savedToken : ""
             storeProLicenseActivated = check.valid
             licenseStatusSummary = check.summary
         } else {
             signedLicenseToken = ""
             storeProLicenseActivated = false
-            licenseStatusSummary = "Free Tier Active — Enter an Ed25519-Signed Pro License Key to unlock Pro modules"
+            licenseStatusSummary = "Free Tier Active — Enter an Offline-Signed Ed25519 Pro License Key to unlock Pro modules"
         }
-        #else
-        if let savedToken = try? String(contentsOf: licenseURL, encoding: .utf8),
-           CryptographicLicenseVerifier.verifyToken(savedToken).valid {
-            signedLicenseToken = savedToken
-            let check = CryptographicLicenseVerifier.verifyToken(savedToken)
-            storeProLicenseActivated = true
-            licenseStatusSummary = "Owner Private Standalone Copy — \(check.summary)"
-        } else {
-            let ownerToken = CryptographicLicenseVerifier.generateSignedToken(holder: "Bobby's Workshop Owner")
-            signedLicenseToken = ownerToken
-            try? ownerToken.write(to: licenseURL, atomically: true, encoding: .utf8)
-            let check = CryptographicLicenseVerifier.verifyToken(ownerToken)
-            storeProLicenseActivated = true
-            licenseStatusSummary = "Owner Private Standalone Copy — \(check.summary)"
-        }
-        #endif
 
         let intakeHistoryURL = appSupportDir.appendingPathComponent("customer-intake-history.json")
         if let data = try? Data(contentsOf: intakeHistoryURL),
@@ -3356,7 +3310,7 @@ final class ServicingEngine: ObservableObject {
         appleDownloadStatusText = "Restoration sequence active."
     }
 
-    // MARK: - Pillar 3: Apple Component Verification & Battery Telemetry Studio (3uTools alternative on macOS)
+    // MARK: - Pillar 3: Apple Component Verification & Battery Telemetry Studio (OEM Hardware Telemetry)
 
     public func queryAppleHardwareAudit() async -> AppleHardwareAuditReport {
         isAuditingAppleHardware = true
@@ -5058,7 +5012,7 @@ final class ServicingEngine: ObservableObject {
         _ = await querySerialAT(portPath: portPath, command: command, logOutput: true)
     }
 
-    // MARK: - SamFw-Style Servicing Operations (Test Mode AT Bridge, Carrier CSC Switch, Factory Reset)
+    // MARK: - Samsung AT Diagnostic & CSC Servicing Operations (Test Mode AT Bridge, Carrier CSC Switch, Factory Reset)
 
     func runSamsungTestModeAdbEnableSequence() async -> Bool {
         isBusy = true
@@ -5087,7 +5041,7 @@ final class ServicingEngine: ObservableObject {
         // Step 3: Activate engineering servicing session
         let (_, _) = await querySerialAT(portPath: port, command: "AT+ACTIVATE=0,0,0", logOutput: false)
 
-        // Step 4: Send KSTRINGB and DUMPENABLE commands (SamFw's test mode ADB enablement vector)
+        // Step 4: Send KSTRINGB and DUMPENABLE commands (Standard Samsung AT diagnostic bridge)
         let (_, respDump) = await querySerialAT(portPath: port, command: "AT+DUMPENABLE=1", logOutput: false)
         let (_, respKstr) = await querySerialAT(portPath: port, command: "AT+KSTRINGB=0,3", logOutput: false)
 
@@ -6458,7 +6412,7 @@ final class ServicingEngine: ObservableObject {
         let candidates = [
             home.appendingPathComponent("Downloads/AppleFirmware"),
             home.appendingPathComponent("Downloads/BobFWTools_SiphonDrop"),
-            home.appendingPathComponent("Downloads/3uToolsDownloads/Firmware"),
+            home.appendingPathComponent("Downloads/FirmwareStaging"),
             home.appendingPathComponent("Downloads")
         ]
         let token = (forProduct ?? lastObservedRecoveryProduct).trimmingCharacters(in: .whitespaces).lowercased()
@@ -8767,13 +8721,21 @@ final class AutomatedDebloatEngine: ObservableObject {
             }
         }
         progress = 1.0
-        statusMessage = "✔ Successfully optimized device. Stripped \(count) bloat packages."
-        engine.log(.success, "✔ Debloat completed: \(count) packages removed for user 0.")
+        if count == targets.count {
+            statusMessage = "✔ Removed \(count) of \(targets.count) selected packages for user 0."
+            engine.log(.success, "✔ Debloat completed: \(count) of \(targets.count) packages removed for user 0.")
+        } else if count == 0 {
+            statusMessage = "✖ Debloat failed: 0 of \(targets.count) selected packages were removed. See the log for adb output."
+            engine.log(.error, "✖ Debloat failed: 0 of \(targets.count) packages removed for user 0.")
+        } else {
+            statusMessage = "⚠ Partial debloat: \(count) of \(targets.count) selected packages removed. See the log for failures."
+            engine.log(.warning, "⚠ Debloat partial: \(count) of \(targets.count) packages removed for user 0.")
+        }
         engine.recordJob(
             workflowId: "adb.debloat_batch",
-            title: "Automated Device Debloat (\(count) packages)",
-            verified: count > 0,
-            summary: "Stripped \(count) carrier/OEM bloat packages for profile 0",
+            title: "Automated Device Debloat (\(count) of \(targets.count) packages)",
+            verified: count == targets.count,
+            summary: "Removed \(count) of \(targets.count) selected packages for user 0",
             evidence: targets.map { $0.packageId }
         )
     }
@@ -10422,7 +10384,7 @@ public final class LiveSiphonSiphonCoordinator: ObservableObject {
         let homeDirectory = FileManager.default.homeDirectoryForCurrentUser
         let candidateDirs: [URL] = [
             homeDirectory.appendingPathComponent("Downloads/BobFWTools_SiphonDrop"),
-            homeDirectory.appendingPathComponent("Downloads/3uToolsDownloads/Firmware"),
+            homeDirectory.appendingPathComponent("Downloads/FirmwareStaging"),
             homeDirectory.appendingPathComponent("Downloads")
         ]
 
