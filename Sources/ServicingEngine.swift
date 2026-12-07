@@ -2337,12 +2337,22 @@ final class ServicingEngine: ObservableObject {
         return fallback
     }
 
+    /// Where a resolved tool comes from, for truthful status display.
+    /// "Bundled" = inside this app; "Local" = found on this Mac; "Not found" = no executable at the resolved path.
+    nonisolated static func toolSource(forPath path: String) -> String {
+        guard FileManager.default.isExecutableFile(atPath: path) else { return "Not found" }
+        if path.hasPrefix(Bundle.main.bundleURL.path + "/") {
+            return "Bundled"
+        }
+        return "Local"
+    }
+
     var toolPaths: [String: String] {
         [
             "adb": Self.resolveTool("adb", fallback: "/usr/local/bin/adb"),
             "fastboot": Self.resolveTool("fastboot", fallback: "/usr/local/bin/fastboot"),
             "heimdall": Self.resolveTool("heimdall", fallback: "/usr/local/bin/heimdall"),
-            "samloader": Self.resolveTool("samloader", fallback: "/Users/bj23/.cargo/bin/samloader"),
+            "samloader": Self.resolveTool("samloader", fallback: (NSHomeDirectory() as NSString).appendingPathComponent(".cargo/bin/samloader")),
             "ideviceinfo": Self.resolveTool("ideviceinfo", fallback: "/usr/local/bin/ideviceinfo"),
             "idevice_id": Self.resolveTool("idevice_id", fallback: "/usr/local/bin/idevice_id"),
             "idevicepair": Self.resolveTool("idevicepair", fallback: "/usr/local/bin/idevicepair"),
@@ -2352,7 +2362,7 @@ final class ServicingEngine: ObservableObject {
             "cfgutil": Self.resolveTool("cfgutil", fallback: "/usr/local/bin/cfgutil"),
             "idevicerestore": Self.resolveTool("idevicerestore", fallback: "/usr/local/bin/idevicerestore"),
             "ideviceactivation": Self.resolveTool("ideviceactivation", fallback: "/usr/local/bin/ideviceactivation"),
-            "payload_dumper": Self.resolveTool("payload_dumper.py", fallback: "/Users/bj23/Documents/antigravity/silly-galileo/bobbys-workshop/tools/payload_dumper.py"),
+            "payload_dumper": Self.resolveTool("payload_dumper.py", fallback: (NSHomeDirectory() as NSString).appendingPathComponent(".bobfwtools/tools/payload_dumper.py")),
             "tar": "/usr/bin/tar",
             "md5": "/sbin/md5"
         ]
@@ -2761,7 +2771,7 @@ final class ServicingEngine: ObservableObject {
                 process.arguments = arguments
 
                 var env = ProcessInfo.processInfo.environment
-                env["PATH"] = "/Users/bj23/.cargo/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+                env["PATH"] = (NSHomeDirectory() as NSString).appendingPathComponent(".cargo/bin") + ":/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
                 process.environment = env
 
                 let pipe = Pipe()
@@ -2812,7 +2822,7 @@ final class ServicingEngine: ObservableObject {
             firmwareStatusMessage = "Connect a Samsung device to query FUS."
             return
         }
-        let samloaderPath = toolPaths["samloader"] ?? "/Users/bj23/.cargo/bin/samloader"
+        let samloaderPath = toolPaths["samloader"] ?? (NSHomeDirectory() as NSString).appendingPathComponent(".cargo/bin/samloader")
 
         guard FileManager.default.isExecutableFile(atPath: samloaderPath) else {
             log(.error, "samloader binary not found at \(samloaderPath). Cannot query cloud firmwares.")
@@ -2962,7 +2972,7 @@ final class ServicingEngine: ObservableObject {
             isFirmwareFlashing = false
         }
 
-        let samloaderPath = toolPaths["samloader"] ?? "/Users/bj23/.cargo/bin/samloader"
+        let samloaderPath = toolPaths["samloader"] ?? (NSHomeDirectory() as NSString).appendingPathComponent(".cargo/bin/samloader")
         let homeDir = NSHomeDirectory()
         let fm = FileManager.default
         let targetDir = candidate.localFolderPath.isEmpty ? (homeDir as NSString).appendingPathComponent("Downloads/SamsungFirmware/\(candidate.model)_\(candidate.region)") : candidate.localFolderPath
