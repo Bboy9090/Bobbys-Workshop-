@@ -9,12 +9,13 @@ function tone(risk: string): string {
 }
 
 export default function AuditLedger() {
-  const [events, setEvents] = useState<AuditEvent[]>([]);
+  const [events, setEvents] = useState<AuditEvent[] | null>(null);
   const [path, setPath] = useState('');
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    let timer: number | undefined;
     const load = async () => {
       try {
         const [recent, logPath] = await Promise.all([
@@ -24,15 +25,22 @@ export default function AuditLedger() {
         if (cancelled) return;
         setEvents(recent);
         setPath(logPath);
+        setError(null);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        if (!cancelled) {
+          setEvents(null);
+          setPath('');
+          setError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        // Schedule only after completion: no overlapping polls or stale responses.
+        if (!cancelled) timer = window.setTimeout(() => void load(), 3000);
       }
     };
     void load();
-    const id = window.setInterval(() => void load(), 3000);
     return () => {
       cancelled = true;
-      window.clearInterval(id);
+      if (timer !== undefined) window.clearTimeout(timer);
     };
   }, []);
 
@@ -53,11 +61,13 @@ export default function AuditLedger() {
         </div>
       </div>
 
-      {error && (
-        <div className="mt-3 rounded border border-red-900 bg-red-950/20 p-3 text-xs text-red-300">{error}</div>
-      )}
-
-      {events.length === 0 ? (
+      {error !== null ? (
+        <div role="alert" className="mt-3 rounded border border-red-900 bg-red-950/20 p-3 text-xs text-red-300">
+          Audit history unavailable. {error}
+        </div>
+      ) : events === null ? (
+        <div role="status" className="mt-4 text-sm text-slate-500">Reading audit history…</div>
+      ) : events.length === 0 ? (
         <div className="mt-4 rounded border border-slate-800 bg-slate-950/50 p-4 text-sm text-slate-600">
           No durable audit events recorded yet.
         </div>
