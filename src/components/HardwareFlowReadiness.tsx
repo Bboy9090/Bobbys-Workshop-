@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  isTauriRuntime,
   buildHardwareFlowReadinessReport,
   exportHardwareQualificationPacket,
   type HardwareFlowReadinessReport,
@@ -12,6 +13,7 @@ function stateClasses(state: 'ready' | 'guided' | 'blocked'): string {
 }
 
 export default function HardwareFlowReadiness() {
+  const nativeRuntime = isTauriRuntime();
   const [report, setReport] = useState<HardwareFlowReadinessReport | null>(null);
   const [busy, setBusy] = useState(false);
   const [exportingWorkflowId, setExportingWorkflowId] = useState<string | null>(null);
@@ -19,7 +21,7 @@ export default function HardwareFlowReadiness() {
   const [error, setError] = useState<string | null>(null);
 
   const runAudit = async () => {
-    if (busy) return;
+    if (!nativeRuntime || busy) return;
     setBusy(true);
     setError(null);
     try {
@@ -32,7 +34,7 @@ export default function HardwareFlowReadiness() {
   };
 
   const exportPacket = async (task: HardwareFlowReadinessReport['qualificationQueue'][number]) => {
-    if (exportingWorkflowId) return;
+    if (!nativeRuntime || exportingWorkflowId) return;
     setExportingWorkflowId(task.workflowId);
     setError(null);
     try {
@@ -70,7 +72,7 @@ export default function HardwareFlowReadiness() {
         </div>
         <button
           type="button"
-          disabled={busy}
+          disabled={!nativeRuntime || busy}
           onClick={() => void runAudit()}
           className="rounded bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40 hover:bg-violet-600"
         >
@@ -78,6 +80,7 @@ export default function HardwareFlowReadiness() {
         </button>
       </div>
 
+      {!nativeRuntime && <div role="status" className="mt-3 rounded border border-slate-700 bg-slate-950/60 p-3 text-xs text-slate-600">Hardware readiness is unverified in browser preview. Run the installed desktop app to collect actual hardware evidence.</div>}
       {error && (
         <div className="mt-3 rounded border border-rose-900/60 bg-rose-950/20 p-3 text-xs text-rose-300">
           Hardware readiness audit failed: {error}

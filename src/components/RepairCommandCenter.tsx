@@ -5,6 +5,7 @@ import FirmwareProvenanceBuilder from './FirmwareProvenanceBuilder';
 import PitDiagnosticPanel from './PitDiagnosticPanel';
 import SamsungServiceTransactionsPanel from './SamsungServiceTransactionsPanel';
 import {
+  isTauriRuntime,
   getCalibrationPartitionAllowlist,
   getEdl9008Devices,
   getWorkflowPolicyCatalog,
@@ -98,6 +99,7 @@ function Badge({ children, on }: { children: string; on: boolean }) {
 }
 
 export default function RepairCommandCenter() {
+  const nativeRuntime = isTauriRuntime();
   const [catalog, setCatalog] = useState<WorkflowPolicy[]>([]);
   const [allowlist, setAllowlist] = useState<string[]>([]);
   const [edlDevices, setEdlDevices] = useState<UsbDeviceRecord[]>([]);
@@ -343,6 +345,7 @@ export default function RepairCommandCenter() {
   };
 
   useEffect(() => {
+    if (!nativeRuntime) return;
     let cancelled = false;
     void scanFirmwareLibrary()
       .then((report) => {
@@ -357,6 +360,7 @@ export default function RepairCommandCenter() {
   }, []);
 
   useEffect(() => {
+    if (!nativeRuntime) return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -612,7 +616,7 @@ export default function RepairCommandCenter() {
         <div className="rounded-lg border border-slate-800 bg-black/30 px-3 py-2 text-right">
           <div className="text-[10px] uppercase tracking-wide text-slate-600">EDL 9008</div>
           <div className={edlDevices.length ? 'mt-1 text-sm font-semibold text-emerald-300' : 'mt-1 text-sm font-semibold text-slate-500'}>
-            {edlDevices.length ? edlDevices.length + ' device(s) live' : 'not detected'}
+            {!nativeRuntime ? 'Unavailable in preview' : error ? 'Unverified' : edlDevices.length ? edlDevices.length + ' device(s) live' : 'not detected'}
           </div>
         </div>
       </div>
@@ -648,7 +652,7 @@ export default function RepairCommandCenter() {
           </label>
           <div className="rounded border border-slate-800 bg-black/20 px-3 py-2 text-right">
             <div className="text-[10px] uppercase tracking-wide text-slate-600">Applicable workflows</div>
-            <div className="mt-1 text-sm font-semibold text-cyan-300">{active.length}</div>
+            <div className="mt-1 text-sm font-semibold text-cyan-300">{nativeRuntime ? active.length : "Unavailable"}</div>
           </div>
         </div>
         <div className="mt-2 text-[11px] text-slate-500">

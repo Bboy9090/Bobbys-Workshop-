@@ -1123,7 +1123,7 @@ export default function App() {
 
 
   return (
-    <div className="flex h-screen flex-col bg-slate-950 text-slate-200">
+    <div className="bw-workspace flex h-screen flex-col bg-slate-950 text-slate-200">
       <header className="flex shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-5 py-3">
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-white">BobFWTools</h1>
@@ -1136,13 +1136,13 @@ export default function App() {
             {nativeRuntime ? 'Native desktop core' : 'Browser preview'}
           </span>
           <span className={`text-xs ${handshake?.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}>
-            {handshake?.status === 'ready' ? `Handshake · ${handshake.correlation_id}` : 'Handshake pending'}
+            {handshake?.status === 'ready' ? `Handshake · ${handshake.correlation_id}` : nativeRuntime ? 'Handshake pending' : 'Native runtime unavailable'}
           </span>
           {transferBusy && <span className="text-xs text-cyan-300">Transfer running…</span>}
           <button
             type="button"
             onClick={() => void refresh()}
-            disabled={refreshing || transferBusy}
+            disabled={!nativeRuntime || refreshing || transferBusy}
             className="rounded bg-orange-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 hover:bg-orange-500"
           >
             {refreshing ? 'Scanning…' : 'Scan now'}
@@ -1151,14 +1151,27 @@ export default function App() {
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="w-80 shrink-0 overflow-y-auto border-r border-slate-800 bg-slate-900/80 p-4">
+        <aside className="bw-navigation shrink-0 overflow-y-auto border-r border-slate-800 bg-slate-900/80 p-4">
+          <nav aria-label="Workspace navigation" className="bw-nav">
+            <div className="bw-nav-title">BOBFWTOOLS WORKSPACE</div>
+            <a href="#diagnostics">Connection Matrix & Doctor</a>
+            <a href="#samsung-status">Samsung connection status</a>
+            <a href="#repair-center">Repair Command Center</a>
+            <a href="#recovery-evidence">Recovery & evidence</a>
+            <a href="#package-manager">ADB App Manager</a>
+            <a href="#media-transfer">Media & file transfer</a>
+            <a href="#audit-jobs">Audit jobs & receipts</a>
+            <a href="#capability-matrix">Capability matrix</a>
+            <a href="#authorized-workflows">Authorized workflows</a>
+          </nav>
+          <div className="bw-nav-divider" aria-hidden="true" />
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
             Physical USB
           </h2>
 
           {usbDevices.length === 0 ? (
             <div className="rounded border border-slate-800 bg-slate-950/60 p-3 text-sm text-slate-500">
-              No USB device observed. Connect the phone directly or through a data-capable USB hub.
+              {!nativeRuntime ? "USB detection unavailable in browser preview." : handshake?.status !== "ready" ? "Native handshake not ready. USB state is unverified." : !hasCommand("bootforgeusb_scan") ? "USB scan command unavailable in this build." : nativeError ? "USB state unverified: scan reported an error." : "No USB device observed. Connect the phone directly or through a data-capable USB hub."}
             </div>
           ) : (
             <ul className="space-y-2">
@@ -1180,6 +1193,8 @@ export default function App() {
         </aside>
 
         <main className="min-w-0 flex-1 overflow-y-auto p-5">
+          {!nativeRuntime && <div role="status" className="mb-4 rounded-lg border border-cyan-700 bg-cyan-950/10 p-3 text-sm text-cyan-300">Browser preview: native hardware operations require the installed desktop application. No device scan or repair is performed here.</div>}
+          <fieldset disabled={!nativeRuntime} className="min-w-0 border-0 p-0 m-0">
           {nativeError && (
             <div className="mb-4 rounded border border-red-900 bg-red-950/30 p-3 text-sm text-red-200">
               {nativeError}
@@ -1456,7 +1471,7 @@ export default function App() {
             </div>
           )}
 
-          <div className="mb-4">
+          <div id="samsung-status" tabIndex={-1} className="mb-4">
             <SamsungDownloadStatus receipt={usbDevices.some(device => device.vendorId === 0x04e8 && device.productName === 'Gadget Serial') ? {
               schema: 'bobfwtools.samsung.detect.v1',
               transport: 'Samsung USB Gadget Serial',
@@ -1469,7 +1484,8 @@ export default function App() {
               exitCode: 0
             } : null} />
           </div>
-          <RepairCommandCenter />
+          <div id="repair-center" tabIndex={-1}><RepairCommandCenter /></div>
+          <div id="recovery-evidence" tabIndex={-1}>
           <OperatorTimeline />
           <AuditLedger />
           <RecoverySafetyTools />
@@ -1483,7 +1499,8 @@ export default function App() {
             readinessCertificatePath={recoveryCertificateReview?.safeToReview ? recoveryCertificatePath : null}
           />
 
-          <section className="mb-4 rounded-lg border border-cyan-900/70 bg-cyan-950/10 p-5">
+          </div>
+          <section id="diagnostics" tabIndex={-1} className="mb-4 rounded-lg border border-cyan-900/70 bg-cyan-950/10 p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold text-white">2. Check this phone and show its safe options</h2>
@@ -2262,7 +2279,7 @@ export default function App() {
           </section>
           </FeatureGate>
 
-          <section className="mb-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
+          <section id="package-manager" tabIndex={-1} className="mb-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-white">ADB App Manager</h2>
@@ -2336,7 +2353,7 @@ export default function App() {
             )}
           </section>
 
-          <section className="mb-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
+          <section id="audit-jobs" tabIndex={-1} className="mb-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-white">Recent one-click jobs</h2>
@@ -2400,7 +2417,7 @@ export default function App() {
             </div>
           </section>
 
-          <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-5">
+          <section id="media-transfer" tabIndex={-1} className="rounded-lg border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold text-white">Media Transfer Protocol</h2>
@@ -2570,7 +2587,7 @@ export default function App() {
             )}
           </section>
 
-          <section className="mt-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
+          <section id="capability-matrix" tabIndex={-1} className="mt-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-white">Live workflow capability matrix</h2>
@@ -2611,7 +2628,7 @@ export default function App() {
             </div>
           </section>
 
-          <section className="mt-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
+          <section id="authorized-workflows" tabIndex={-1} className="mt-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-white">Authorized ADB workflows</h2>
@@ -2769,6 +2786,7 @@ export default function App() {
               remain unavailable instead of returning simulated success.
             </p>
           </section>
+          </fieldset>
         </main>
       </div>
     </div>

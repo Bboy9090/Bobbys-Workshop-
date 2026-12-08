@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { isTauriRuntime } from '../lib/desktop';
 
 export type SamsungServiceStage =
   | 'idle'
@@ -47,6 +48,8 @@ function normalizePercent(value: number): number {
 export function useSamsungServiceTransactions() {
   const [transactions, setTransactions] = useState<Record<string, SamsungServiceTransaction>>({});
   const trackedIds = useRef(new Set<string>());
+  const nativeRuntime = isTauriRuntime();
+  const [streamError, setStreamError] = useState<string | null>(null);
 
   const registerTransaction = useCallback((seed: SamsungServiceTransactionSeed) => {
     const transactionId = seed.transactionId.trim();
@@ -96,6 +99,7 @@ export function useSamsungServiceTransactions() {
   }, []);
 
   useEffect(() => {
+    if (!nativeRuntime) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
 
@@ -138,13 +142,15 @@ export function useSamsungServiceTransactions() {
     }).then((cleanup) => {
       if (disposed) cleanup();
       else unlisten = cleanup;
+    }).catch((error) => {
+      if (!disposed) setStreamError(error instanceof Error ? error.message : String(error));
     });
 
     return () => {
       disposed = true;
       unlisten?.();
     };
-  }, []);
+  }, [nativeRuntime]);
 
   const orderedTransactions = useMemo(
     () => Object.values(transactions).sort((a, b) => b.updatedAt - a.updatedAt),
@@ -159,6 +165,8 @@ export function useSamsungServiceTransactions() {
   return {
     transactions,
     orderedTransactions,
+    nativeRuntime,
+    streamError,
     activeCount,
     registerTransaction,
     removeTransaction,
