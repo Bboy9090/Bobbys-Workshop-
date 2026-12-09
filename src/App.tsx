@@ -160,6 +160,8 @@ export default function App() {
 
     setRegisteredCommands(null);
     setManifestError(null);
+    setHandshake(null);
+    setNativeError(null);
     invoke<string[]>('tauri_get_registered_commands')
       .then((commands) => {
         if (!Array.isArray(commands) || !commands.every((command) => typeof command === 'string')) {
@@ -171,6 +173,18 @@ export default function App() {
         if (!cancelled) {
           setRegisteredCommands(null);
           setManifestError(error instanceof Error ? error.message : String(error));
+          // This independent read-only handshake remains available when discovery fails.
+          // Never start device scans or infer a command manifest from its response.
+          void frontendBackendHandshake()
+            .then((hello) => {
+              if (!cancelled) setHandshake(hello);
+            })
+            .catch((handshakeError) => {
+              if (!cancelled) {
+                setHandshake(null);
+                setNativeError(handshakeError instanceof Error ? handshakeError.message : String(handshakeError));
+              }
+            });
         }
       });
 
@@ -1172,8 +1186,8 @@ export default function App() {
           <span className={`text-xs ${nativeRuntime ? 'text-emerald-400' : 'text-amber-300'}`}>
             {nativeRuntime ? 'Native desktop core' : 'Browser preview'}
           </span>
-          <span className={`text-xs ${handshake?.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}>
-            {handshake?.status === 'ready' ? `Handshake · ${handshake.correlation_id}` : nativeRuntime ? 'Handshake pending' : 'Native runtime unavailable'}
+          <span className={`text-xs ${manifestError === null && handshake?.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}>
+            {manifestError !== null ? 'Capability discovery failed' : handshake?.status === 'ready' ? `Handshake · ${handshake.correlation_id}` : nativeRuntime ? 'Handshake pending' : 'Native runtime unavailable'}
           </span>
           {transferBusy && <span className="text-xs text-cyan-300">Transfer running…</span>}
           <button
@@ -1821,6 +1835,7 @@ export default function App() {
           <FeatureGate
             requiredCommand="bootforge_recovery_scan"
             registeredCommands={registeredCommands}
+            manifestFailed={manifestError !== null}
             fallbackMessage="Recovery planning is unavailable in this build. Detection and read-only diagnostics remain available."
           >
           <section id="safe-repair-workflows" className="mb-4 rounded-lg border border-orange-900/60 bg-orange-950/10 p-5">

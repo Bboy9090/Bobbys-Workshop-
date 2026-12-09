@@ -184,6 +184,27 @@ describe('capability manifest integration', () => {
       .map((entry) => entry.command)
       .filter((name) => name !== 'tauri_get_registered_commands' && name !== 'frontend_backend_handshake');
     expect(gated).toEqual([]);
+    expect(await screen.findByText(/Native capability discovery failed\. USB state is unverified/)).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Capability discovery failed' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Retry capability discovery' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('recovers after explicit manifest retry without invoking gated commands during failure', async () => {
+    const options = { rejectManifest: true };
+    const backend = installBackend(options);
+    render(<App />);
+
+    const retry = await screen.findByRole('button', { name: 'Retry capability discovery' });
+    await waitFor(() => expect(called(backend.calls, 'frontend_backend_handshake')).toBe(true));
+    expect(backend.calls.every(({ command }) => command === 'tauri_get_registered_commands' || command === 'frontend_backend_handshake')).toBe(true);
+    options.rejectManifest = false;
+    fireEvent.click(retry);
+
+    await waitFor(() => expect(backend.calls.filter(({ command }) => command === 'tauri_get_registered_commands')).toHaveLength(2));
+    await waitFor(() => expect(called(backend.calls, 'bootforgeusb_scan')).toBe(true));
+    expect(await screen.findByText(/No USB device observed in the last completed scan/)).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Capability discovery failed' })).toBeNull();
+    for (const writeCommand of COMMANDS.qualified) expect(called(backend.calls, writeCommand)).toBe(false);
   });
 
   it('discovers ADB when the USB scanner is unavailable', async () => {

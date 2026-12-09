@@ -6,6 +6,7 @@ export interface FeatureGateProps {
   registeredCommands: readonly string[] | null;
   children: ReactNode;
   fallbackMessage?: string;
+  manifestFailed?: boolean;
 }
 
 export function FeatureGate({
@@ -13,8 +14,17 @@ export function FeatureGate({
   registeredCommands,
   children,
   fallbackMessage,
+  manifestFailed = false,
 }: FeatureGateProps) {
   const state = capabilityState(registeredCommands, requiredCommand);
+  if (manifestFailed) {
+    return (
+      <section role="status" aria-label="Capability discovery failed" className="my-3 rounded border-l-4 border-amber-500 bg-slate-800 p-4 text-sm text-slate-200">
+        <strong>Capability discovery failed</strong>
+        <p className="mt-2 text-slate-300">This operation remains locked until native capability discovery succeeds. Use Retry capability discovery in the workspace header.</p>
+      </section>
+    );
+  }
   if (state === 'available') return <>{children}</>;
 
   const loading = state === 'loading';
