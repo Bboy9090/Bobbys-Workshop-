@@ -1011,13 +1011,21 @@ export default function App() {
     }
   };
 
+  // Keep a single polling lifecycle for the current capability manifest.
+  // Folder selection and busy-state transitions update the callback, not the timer.
+  const latestRefresh = useRef(refresh);
   useEffect(() => {
-    void refresh();
+    latestRefresh.current = refresh;
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!nativeRuntime || registeredCommands === null) return;
+    void latestRefresh.current();
     const id = window.setInterval(() => {
-      if (!transferBusy) void refresh();
+      void latestRefresh.current();
     }, 5000);
     return () => window.clearInterval(id);
-  }, [refresh, transferBusy]);
+  }, [nativeRuntime, registeredCommands]);
 
 
   const autoPrepareRecoveryForCandidate = async (candidate: RecoveryCandidate) => {
@@ -2566,12 +2574,13 @@ export default function App() {
             </div>
 
             {mtpProbeError && <p role="alert" className="mt-3 text-sm text-red-300">{mtpProbeError}</p>}
-            {!mtp || mtpObservation !== 'connected' ? (
+            {!mtp || (mtpObservation !== 'connected' && mtpObservation !== 'scanning') ? (
               <div className="mt-5 rounded border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-400">
                 File actions require a completed observation of an active MTP target. If your phone is connected, check its USB file-transfer setting and retry the scan.
               </div>
             ) : (
               <>
+                {mtpObservation === 'scanning' && <p role="status" className="mt-3 text-xs text-slate-500">Showing the last observed target while checking the connection. File actions are locked until the refresh completes.</p>}
                 <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
                     <div className="text-[11px] uppercase text-slate-600">Manufacturer</div>
@@ -2616,7 +2625,7 @@ export default function App() {
                 <div className="mt-5 rounded border border-slate-800 bg-slate-950/40 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <div className="text-xs font-medium text-white">Selected Android folder</div>
+                      <div className="text-xs font-medium text-white">Current Android folder</div>
                       <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">
                         <button
                           type="button"

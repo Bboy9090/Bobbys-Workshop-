@@ -289,10 +289,13 @@ describe('capability manifest integration', () => {
     fireEvent.click(download);
     expect(called(backend.calls, 'mtp_upload_path')).toBe(false);
     expect(called(backend.calls, 'mtp_download_path')).toBe(false);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    expect(backend.calls.filter(({ command }) => command === 'frontend_backend_handshake')).toHaveLength(1);
+    expect(screen.getByText('photo.jpg')).toBeTruthy();
   });
 
   it('clears stale folder contents and locks transfers when directory browsing fails', async () => {
-    installBackend({
+    const backend = installBackend({
       mtpStatus: {
         ...disconnectedMtp,
         connected: true,
@@ -314,6 +317,43 @@ describe('capability manifest integration', () => {
     expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
     expect((screen.getByRole('button', { name: /Upload Mac file here/i }) as HTMLButtonElement).disabled).toBe(true);
     expect(screen.queryByText('No visible objects in the last completed folder listing.')).toBeNull();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    expect(backend.calls.filter(({ command }) => command === 'frontend_backend_handshake')).toHaveLength(1);
+    expect(screen.getByText(/Folder contents unverified: Folder unavailable in test/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: /Upload Mac file here/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('holds refresh and duplicate file-picker requests until cancellation', async () => {
+    const backend = installBackend({
+      mtpStatus: {
+        ...disconnectedMtp,
+        connected: true,
+        targetId: 'a'.repeat(64),
+        storages: [{ description: 'Internal storage', freeSpaceBytes: 1024 }],
+        capabilities: ['list', 'download', 'upload'],
+      },
+    });
+    let cancelPicker: (() => void) | undefined;
+    mocks.open.mockImplementation(() => new Promise<null>((resolve) => {
+      cancelPicker = () => resolve(null);
+    }));
+    render(<App />);
+    const upload = await screen.findByRole('button', { name: /Upload Mac file here/i });
+    await waitFor(() => expect((upload as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(upload);
+    await waitFor(() => expect(mocks.open).toHaveBeenCalledTimes(1));
+    const scan = screen.getByRole('button', { name: 'Scan now' });
+    expect((scan as HTMLButtonElement).disabled).toBe(true);
+    expect((upload as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(scan);
+    fireEvent.click(upload);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    expect(backend.calls.filter(({ command }) => command === 'frontend_backend_handshake')).toHaveLength(1);
+    expect(cancelPicker).toBeDefined();
+    await act(async () => { cancelPicker?.(); });
+    await waitFor(() => expect((upload as HTMLButtonElement).disabled).toBe(false));
+    expect(called(backend.calls, 'mtp_upload_path')).toBe(false);
+    expect(backend.calls.filter(({ command }) => command === 'frontend_backend_handshake')).toHaveLength(1);
   });
 
   it('keeps read-only ADB diagnostics enabled without granting qualified write commands', async () => {
