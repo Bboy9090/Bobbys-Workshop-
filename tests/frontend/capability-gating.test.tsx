@@ -291,6 +291,31 @@ describe('capability manifest integration', () => {
     expect(called(backend.calls, 'mtp_download_path')).toBe(false);
   });
 
+  it('clears stale folder contents and locks transfers when directory browsing fails', async () => {
+    installBackend({
+      mtpStatus: {
+        ...disconnectedMtp,
+        connected: true,
+        targetId: 'a'.repeat(64),
+        storages: [{ description: 'Internal storage', freeSpaceBytes: 1024 }],
+        capabilities: ['list', 'download', 'upload'],
+      },
+      mtpDirectory: (path) => {
+        if (path.length) throw new Error('Folder unavailable in test');
+        return [{ filename: 'DCIM', path: ['DCIM'], isFolder: true, sizeBytes: 0 }];
+      },
+    });
+    render(<App />);
+    const row = (await screen.findByText('DCIM')).closest('li');
+    expect(row).toBeTruthy();
+    await waitFor(() => expect((within(row!).getByRole('button', { name: 'Open' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(within(row!).getByRole('button', { name: 'Open' }));
+    expect(await screen.findByText(/Folder contents unverified: Folder unavailable in test/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    expect((screen.getByRole('button', { name: /Upload Mac file here/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('No visible objects in the last completed folder listing.')).toBeNull();
+  });
+
   it('keeps read-only ADB diagnostics enabled without granting qualified write commands', async () => {
     const backend = installBackend({
       commands: COMMANDS.common,

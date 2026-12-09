@@ -109,6 +109,9 @@ export default function App() {
   const [mtpObservation, setMtpObservation] = useState<MtpObservationState>('idle');
   const [mtpProbeError, setMtpProbeError] = useState<string | null>(null);
   const mtpTargetRef = useRef<string | null>(null);
+  const mtpActionInFlight = useRef(false);
+  const [mtpFolderState, setMtpFolderState] = useState<'idle' | 'loading' | 'ready' | 'failed' | 'unavailable'>('idle');
+  const [mtpFolderError, setMtpFolderError] = useState<string | null>(null);
   const [adbDevices, setAdbDevices] = useState<AdbDeviceRecord[]>([]);
   const [fastbootModeDevices, setFastbootModeDevices] = useState<string[]>([]);
   const [modeActionBusy, setModeActionBusy] = useState<string | null>(null);
@@ -444,19 +447,41 @@ export default function App() {
     setMtp(null);
     setMtpObservation(state);
     setMtpProbeError(error);
+    setMtpFolderState(state === 'unavailable' ? 'unavailable' : 'idle');
+    setMtpFolderError(null);
     setMtpObjects([]);
     setStorageIndex(0);
     setMtpPath((current) => current.length ? [] : current);
   }, []);
 
+  const readMtpFolder = useCallback(async (index: number, path: string[], targetId: string) => {
+    setMtpFolderState('loading');
+    setMtpFolderError(null);
+    setMtpObjects([]);
+    setStorageIndex(index);
+    setMtpPath((current) => current.length === path.length && current.every((segment, i) => segment === path[i]) ? current : path);
+    try {
+      const objects = await listMtpDirectory(index, path, targetId);
+      if (!Array.isArray(objects)) throw new Error('Native MTP directory response is invalid.');
+      setMtpObjects(objects);
+      setMtpFolderState('ready');
+    } catch (error) {
+      setMtpObjects([]);
+      setMtpFolderState('failed');
+      setMtpFolderError(error instanceof Error ? error.message : String(error));
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
-    if (!nativeRuntime || transferBusy || refreshInFlight.current) return;
+    if (!nativeRuntime || transferBusy || refreshInFlight.current || mtpActionInFlight.current) return;
     if (!canRefreshWithManifest(nativeRuntime, registeredCommands)) return;
     refreshInFlight.current = true;
     setRefreshing(true);
     setUsbScanState('scanning');
     setMtpObservation(hasCommand('mtp_status') ? 'scanning' : 'unavailable');
     setMtpProbeError(null);
+    setMtpFolderState(hasCommand('mtp_list_directory') ? 'loading' : 'unavailable');
+    setMtpFolderError(null);
     setNativeError(null);
     let usbCompleted = false;
     let mtpCompleted = false;
@@ -576,23 +601,13 @@ export default function App() {
       }
       if (hasCommand('workflow_job_list')) await refreshJobs();
 
-      if (mtpStatus?.storages.length) {
-        const safeIndex = mtpTargetChanged ? 0 : Math.min(storageIndex, mtpStatus.storages.length - 1);
-        const observedPath = mtpTargetChanged ? [] : mtpPath;
-        setStorageIndex(safeIndex);
-        if (hasCommand('mtp_list_directory')) {
-          try {
-            setMtpObjects(await listMtpDirectory(safeIndex, observedPath, mtpStatus.targetId));
-          } catch {
-            setMtpPath([]);
-            setMtpObjects(await listMtpDirectory(safeIndex, [], mtpStatus.targetId));
-          }
-        } else {
-          setMtpObjects([]);
-        }
+      if (mtpStatus?.storages.length && hasCommand('mtp_list_directory')) {
+        const resetFolder = mtpTargetChanged || storageIndex >= mtpStatus.storages.length;
+        await readMtpFolder(resetFolder ? 0 : storageIndex, resetFolder ? [] : mtpPath, mtpStatus.targetId);
       } else {
         setMtpObjects([]);
-        setMtpPath((current) => (current.length === 0 ? current : []));
+        setMtpFolderState('unavailable');
+        setMtpPath((current) => current.length ? [] : current);
       }
     } catch (error) {
       if (!usbCompleted) {
@@ -601,13 +616,17 @@ export default function App() {
       }
       if (!mtpCompleted) {
         invalidateMtpObservation('failed', 'MTP was not observed because the transport refresh failed.');
+      } else {
+        setMtpObjects([]);
+        setMtpFolderState('failed');
+        setMtpFolderError('Folder listing was not completed because the transport refresh failed.');
       }
       setNativeError(error instanceof Error ? error.message : String(error));
     } finally {
       refreshInFlight.current = false;
       setRefreshing(false);
     }
-  }, [storageIndex, mtpPath, transferBusy, adbSelectedSerial, selectedRecoveryUid, refreshJobs, hasCommand, nativeRuntime, registeredCommands, invalidateMtpObservation]);
+  }, [storageIndex, mtpPath, transferBusy, adbSelectedSerial, selectedRecoveryUid, refreshJobs, hasCommand, nativeRuntime, registeredCommands, invalidateMtpObservation, readMtpFolder]);
 
   const retryJob = async (id: string) => {
     if (!hasCommand('workflow_job_retry') || transferBusy) return;
@@ -681,62 +700,71 @@ export default function App() {
   };
 
   const openStorage = async (index: number) => {
-    if (!mtp || mtpObservation !== 'connected' || transferBusy) return;
-    setStorageIndex(index);
-    setMtpPath([]);
-    setNativeError(null);
+    if (!mtp || mtpObservation !== 'connected' || !hasCommand('mtp_list_directory') ||
+        transferBusy || refreshInFlight.current || mtpActionInFlight.current ||
+        index < 0 || index >= mtp.storages.length) return;
+    mtpActionInFlight.current = true;
+    setTransferBusy(true);
     try {
-      setMtpObjects(await listMtpDirectory(index, [], mtp.targetId));
-    } catch (error) {
-      setMtpObjects([]);
-      setNativeError(error instanceof Error ? error.message : String(error));
+      await readMtpFolder(index, [], mtp.targetId);
+    } finally {
+      mtpActionInFlight.current = false;
+      setTransferBusy(false);
     }
   };
 
   const openMtpFolder = async (path: string[]) => {
-    if (!mtp || mtpObservation !== 'connected' || transferBusy) return;
-    setNativeError(null);
+    if (!mtp || mtpObservation !== 'connected' || !hasCommand('mtp_list_directory') ||
+        transferBusy || refreshInFlight.current || mtpActionInFlight.current ||
+        storageIndex >= mtp.storages.length) return;
+    mtpActionInFlight.current = true;
+    setTransferBusy(true);
     try {
-      setMtpObjects(await listMtpDirectory(storageIndex, path, mtp.targetId));
-      setMtpPath(path);
-    } catch (error) {
-      setNativeError(error instanceof Error ? error.message : String(error));
+      await readMtpFolder(storageIndex, path, mtp.targetId);
+    } finally {
+      mtpActionInFlight.current = false;
+      setTransferBusy(false);
     }
   };
 
   const uploadFile = async () => {
-    if (!hasCommand('mtp_upload_path') || !mtp || mtpObservation !== 'connected' || transferBusy) return;
-    const source = await chooseUploadSource();
-    if (!source) return;
-
+    if (!hasCommand('mtp_upload_path') || !mtp || mtpObservation !== 'connected' ||
+        mtpFolderState !== 'ready' || transferBusy || refreshInFlight.current || mtpActionInFlight.current) return;
+    mtpActionInFlight.current = true;
     setTransferBusy(true);
     setNativeError(null);
-    setLastTransfer(null);
     try {
+      const source = await chooseUploadSource();
+      if (!source) return;
+      setLastTransfer(null);
       const result = await uploadMtpPath(storageIndex, mtpPath, source, mtp.targetId);
       setLastTransfer(result);
-      setMtpObjects(await listMtpDirectory(storageIndex, mtpPath, mtp.targetId));
+      await readMtpFolder(storageIndex, mtpPath, mtp.targetId);
     } catch (error) {
       setNativeError(error instanceof Error ? error.message : String(error));
     } finally {
+      mtpActionInFlight.current = false;
       setTransferBusy(false);
     }
   };
 
   const downloadFile = async (object: MtpBrowserObject) => {
-    if (!hasCommand('mtp_download_path') || !mtp || mtpObservation !== 'connected' || object.isFolder || transferBusy) return;
-    const destination = await chooseDownloadDestination(object.filename || 'android-file');
-    if (!destination) return;
-
+    if (!hasCommand('mtp_download_path') || !mtp || mtpObservation !== 'connected' ||
+        mtpFolderState !== 'ready' || object.isFolder || transferBusy ||
+        refreshInFlight.current || mtpActionInFlight.current) return;
+    mtpActionInFlight.current = true;
     setTransferBusy(true);
     setNativeError(null);
-    setLastTransfer(null);
     try {
+      const destination = await chooseDownloadDestination(object.filename || 'android-file');
+      if (!destination) return;
+      setLastTransfer(null);
       const result = await downloadMtpPath(storageIndex, object.path, destination, mtp.targetId);
       setLastTransfer(result);
     } catch (error) {
       setNativeError(error instanceof Error ? error.message : String(error));
     } finally {
+      mtpActionInFlight.current = false;
       setTransferBusy(false);
     }
   };
@@ -2571,7 +2599,7 @@ export default function App() {
                         type="button"
                         key={`${storage.description}-${index}`}
                         onClick={() => void openStorage(index)}
-                        disabled={transferBusy}
+                        disabled={transferBusy || refreshing || !hasCommand('mtp_list_directory')}
                         className={`rounded border px-3 py-2 text-left text-sm disabled:opacity-50 ${
                           index === storageIndex
                             ? 'border-orange-500 bg-orange-950/20'
@@ -2588,11 +2616,11 @@ export default function App() {
                 <div className="mt-5 rounded border border-slate-800 bg-slate-950/40 p-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                      <div className="text-xs font-medium text-white">Current Android folder</div>
+                      <div className="text-xs font-medium text-white">Selected Android folder</div>
                       <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">
                         <button
                           type="button"
-                          disabled={transferBusy}
+                          disabled={transferBusy || refreshing || !hasCommand('mtp_list_directory')}
                           onClick={() => void openMtpFolder([])}
                           className="rounded px-1.5 py-0.5 text-cyan-300 hover:bg-slate-800 disabled:opacity-50"
                         >
@@ -2603,7 +2631,7 @@ export default function App() {
                             <span className="text-slate-600">/</span>
                             <button
                               type="button"
-                              disabled={transferBusy}
+                              disabled={transferBusy || refreshing || !hasCommand('mtp_list_directory')}
                               onClick={() => void openMtpFolder(mtpPath.slice(0, index + 1))}
                               className="rounded px-1.5 py-0.5 text-cyan-300 hover:bg-slate-800 disabled:opacity-50"
                             >
@@ -2616,7 +2644,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => void uploadFile()}
-                      disabled={transferBusy || !hasCommand('mtp_upload_path')}
+                      disabled={transferBusy || refreshing || mtpFolderState !== 'ready' || !hasCommand('mtp_upload_path')}
                       className="rounded bg-cyan-700 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 hover:bg-cyan-600"
                     >
                       Upload Mac file here
@@ -2629,12 +2657,16 @@ export default function App() {
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                       Folder contents
                     </h3>
-                    <span className="text-xs text-slate-600">{mtpObjects.length} objects</span>
+                    <span className="text-xs text-slate-600">{mtpFolderState === 'ready' ? `${mtpObjects.length} objects` : 'Listing not verified'}</span>
                   </div>
                   <div className="mt-2 overflow-hidden rounded border border-slate-800">
-                    {mtpObjects.length === 0 ? (
+                    {mtpFolderState !== 'ready' ? (
+                      <div role="status" className="bg-slate-950/60 p-4 text-sm text-slate-500">
+                        {mtpFolderState === 'loading' ? 'Reading folder contents…' : mtpFolderState === 'failed' ? 'Folder contents unverified: ' + (mtpFolderError || 'Listing failed.') : 'Folder listing unavailable.'}
+                      </div>
+                    ) : mtpObjects.length === 0 ? (
                       <div className="bg-slate-950/60 p-4 text-sm text-slate-500">
-                        This folder is empty or returned no visible objects.
+                        No visible objects in the last completed folder listing.
                       </div>
                     ) : (
                       <ul className="divide-y divide-slate-800 bg-slate-950/60">
@@ -2652,7 +2684,7 @@ export default function App() {
                             {object.isFolder ? (
                               <button
                                 type="button"
-                                disabled={transferBusy}
+                                disabled={transferBusy || refreshing || !hasCommand('mtp_list_directory')}
                                 onClick={() => void openMtpFolder(object.path)}
                                 className="rounded border border-slate-700 px-2 py-1 text-xs text-cyan-300 disabled:opacity-50 hover:bg-slate-800"
                               >
@@ -2661,7 +2693,7 @@ export default function App() {
                             ) : (
                               <button
                                 type="button"
-                                disabled={transferBusy || !hasCommand('mtp_download_path')}
+                                disabled={transferBusy || refreshing || mtpFolderState !== 'ready' || !hasCommand('mtp_download_path')}
                                 onClick={() => void downloadFile(object)}
                                 className="rounded border border-slate-700 px-2 py-1 text-xs text-slate-300 disabled:opacity-50 hover:bg-slate-800"
                               >
