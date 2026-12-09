@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { describeUsbScan, type UsbScanState } from './lib/usbScanStatus';
 import { FeatureGate } from './components/Guard/FeatureGate';
 import { canRefreshWithManifest, hasRegisteredCommand } from './lib/featureGates';
 import RepairCommandCenter from './components/RepairCommandCenter';
@@ -145,6 +146,10 @@ export default function App() {
   const [lockedRecoveryIdentity, setLockedRecoveryIdentity] = useState<LockedRecoveryFirmwareIdentity | null>(null);
   const nativeRuntime = useMemo(() => isTauriRuntime(), []);
   const [registeredCommands, setRegisteredCommands] = useState<string[] | null>(null);
+  const [manifestError, setManifestError] = useState<string | null>(null);
+  const [manifestAttempt, setManifestAttempt] = useState(0);
+  const [usbScanState, setUsbScanState] = useState<UsbScanState>('idle');
+  const refreshInFlight = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -153,23 +158,38 @@ export default function App() {
       return;
     }
 
+    setRegisteredCommands(null);
+    setManifestError(null);
     invoke<string[]>('tauri_get_registered_commands')
       .then((commands) => {
+        if (!Array.isArray(commands) || !commands.every((command) => typeof command === 'string')) {
+          throw new Error('Native command manifest is invalid.');
+        }
         if (!cancelled) setRegisteredCommands(commands);
       })
-      .catch(() => {
-        if (!cancelled) setRegisteredCommands([]);
+      .catch((error) => {
+        if (!cancelled) {
+          setRegisteredCommands(null);
+          setManifestError(error instanceof Error ? error.message : String(error));
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [nativeRuntime]);
+  }, [nativeRuntime, manifestAttempt]);
 
   const hasCommand = useCallback(
     (command: string) => hasRegisteredCommand(registeredCommands, command),
     [registeredCommands],
   );
+  const usbStatus = describeUsbScan({
+    nativeRuntime,
+    manifest: manifestError !== null ? 'failed' : registeredCommands === null ? 'pending' : 'ready',
+    commandAvailable: hasCommand('bootforgeusb_scan'),
+    scanState: usbScanState,
+    deviceCount: usbDevices.length,
+  });
 
   const filteredPackages = useMemo(() => {
     const q = packageQuery.trim().toLowerCase();
@@ -402,16 +422,28 @@ export default function App() {
   }, [nativeRuntime, hasCommand]);
 
   const refresh = useCallback(async () => {
-    if (transferBusy) return;
+    if (!nativeRuntime || transferBusy || refreshInFlight.current) return;
     if (!canRefreshWithManifest(nativeRuntime, registeredCommands)) return;
+    refreshInFlight.current = true;
     setRefreshing(true);
+    setUsbScanState('scanning');
     setNativeError(null);
+    let usbCompleted = false;
 
     try {
       const hello = await frontendBackendHandshake();
       setHandshake(hello);
-      const devices = hasCommand('bootforgeusb_scan') ? await getNativeUsbDevices() : [];
-      setUsbDevices(devices);
+      if (hello?.status !== 'ready') throw new Error('Native desktop handshake is not ready.');
+      if (hasCommand('bootforgeusb_scan')) {
+        const devices = await getNativeUsbDevices();
+        if (!Array.isArray(devices)) throw new Error('Native USB scan returned an invalid result.');
+        setUsbDevices(devices);
+        usbCompleted = true;
+        setUsbScanState('complete');
+      } else {
+        setUsbDevices([]);
+        setUsbScanState('idle');
+      }
 
       try {
         const recovery = hasCommand('bootforge_recovery_scan') ? await scanRecoveryCandidates() : [];
@@ -507,8 +539,13 @@ export default function App() {
         setMtpPath((current) => (current.length === 0 ? current : []));
       }
     } catch (error) {
+      if (!usbCompleted) {
+        setUsbDevices([]);
+        setUsbScanState('failed');
+      }
       setNativeError(error instanceof Error ? error.message : String(error));
     } finally {
+      refreshInFlight.current = false;
       setRefreshing(false);
     }
   }, [storageIndex, mtpPath, transferBusy, adbSelectedSerial, selectedRecoveryUid, refreshJobs, hasCommand, nativeRuntime, registeredCommands]);
@@ -1141,11 +1178,18 @@ export default function App() {
           {transferBusy && <span className="text-xs text-cyan-300">Transfer running…</span>}
           <button
             type="button"
-            onClick={() => void refresh()}
-            disabled={!nativeRuntime || refreshing || transferBusy}
+            onClick={() => {
+              if (manifestError !== null) {
+                setManifestError(null);
+                setManifestAttempt((attempt) => attempt + 1);
+              } else {
+                void refresh();
+              }
+            }}
+            disabled={!nativeRuntime || refreshing || transferBusy || (registeredCommands === null && manifestError === null)}
             className="rounded bg-orange-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 hover:bg-orange-500"
           >
-            {refreshing ? 'Scanning…' : 'Scan now'}
+            {refreshing ? 'Scanning…' : manifestError !== null ? 'Retry capability discovery' : nativeRuntime && registeredCommands === null ? 'Discovering capabilities…' : 'Scan now'}
           </button>
         </div>
       </header>
@@ -1169,11 +1213,11 @@ export default function App() {
             Physical USB
           </h2>
 
-          {usbDevices.length === 0 ? (
-            <div className="rounded border border-slate-800 bg-slate-950/60 p-3 text-sm text-slate-500">
-              {!nativeRuntime ? "USB detection unavailable in browser preview." : handshake?.status !== "ready" ? "Native handshake not ready. USB state is unverified." : !hasCommand("bootforgeusb_scan") ? "USB scan command unavailable in this build." : nativeError ? "USB state unverified: scan reported an error." : "No USB device observed. Connect the phone directly or through a data-capable USB hub."}
-            </div>
-          ) : (
+          <div role="status" className="mb-2 rounded border border-slate-800 bg-slate-950/60 p-3 text-sm text-slate-500">
+            {usbStatus.message}
+          </div>
+          {manifestError !== null && <div role="alert" className="mb-2 text-xs text-red-300">{manifestError}</div>}
+          {usbStatus.showDevices && (
             <ul className="space-y-2">
               {usbDevices.map((device) => (
                 <li key={device.deviceUid} className="rounded border border-slate-700 bg-slate-950/60 p-3">
