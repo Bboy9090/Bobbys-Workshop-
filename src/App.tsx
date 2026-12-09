@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { describeUsbScan, type UsbScanState } from './lib/usbScanStatus';
+import { describeMtpObservation, normalizeMtpObservation, type MtpObservationState } from './lib/mtpObservation';
 import { FeatureGate } from './components/Guard/FeatureGate';
 import { canRefreshWithManifest, hasRegisteredCommand } from './lib/featureGates';
 import RepairCommandCenter from './components/RepairCommandCenter';
@@ -105,6 +106,9 @@ function sameIdentityValue(a?: string | null, b?: string | null): boolean {
 export default function App() {
   const [usbDevices, setUsbDevices] = useState<UsbDeviceRecord[]>([]);
   const [mtp, setMtp] = useState<MtpStatus | null>(null);
+  const [mtpObservation, setMtpObservation] = useState<MtpObservationState>('idle');
+  const [mtpProbeError, setMtpProbeError] = useState<string | null>(null);
+  const mtpTargetRef = useRef<string | null>(null);
   const [adbDevices, setAdbDevices] = useState<AdbDeviceRecord[]>([]);
   const [fastbootModeDevices, setFastbootModeDevices] = useState<string[]>([]);
   const [modeActionBusy, setModeActionBusy] = useState<string | null>(null);
@@ -306,7 +310,7 @@ export default function App() {
     const serial = selectedDiagnosticUsb.serialNumber?.trim() || null;
     const normalizedMode = `${selectedDiagnosticUsb.mode} ${selectedDiagnosticUsb.platformHint}`.toLowerCase();
     const adbMatch = !!serial && adbDevices.some((device) => device.serial === serial && device.authorized);
-    const mtpMatch = !!serial && !!mtp?.serialNumber && mtp.serialNumber === serial;
+    const mtpMatch = mtpObservation === 'connected' && !!serial && !!mtp?.serialNumber && mtp.serialNumber === serial;
     const actions: { id: string; label: string; ready: boolean; reason: string }[] = [
       {
         id: 'usb-observation',
@@ -374,7 +378,7 @@ export default function App() {
     );
 
     return actions;
-  }, [selectedDiagnosticUsb, adbDevices, mtp]);
+  }, [selectedDiagnosticUsb, adbDevices, mtp, mtpObservation]);
 
   const selectedNextAction = useMemo(() => {
     if (!selectedDiagnosticUsb) {
@@ -435,14 +439,27 @@ export default function App() {
     }
   }, [nativeRuntime, hasCommand]);
 
+  const invalidateMtpObservation = useCallback((state: MtpObservationState, error: string | null = null) => {
+    mtpTargetRef.current = null;
+    setMtp(null);
+    setMtpObservation(state);
+    setMtpProbeError(error);
+    setMtpObjects([]);
+    setStorageIndex(0);
+    setMtpPath((current) => current.length ? [] : current);
+  }, []);
+
   const refresh = useCallback(async () => {
     if (!nativeRuntime || transferBusy || refreshInFlight.current) return;
     if (!canRefreshWithManifest(nativeRuntime, registeredCommands)) return;
     refreshInFlight.current = true;
     setRefreshing(true);
     setUsbScanState('scanning');
+    setMtpObservation(hasCommand('mtp_status') ? 'scanning' : 'unavailable');
+    setMtpProbeError(null);
     setNativeError(null);
     let usbCompleted = false;
+    let mtpCompleted = false;
 
     try {
       const hello = await frontendBackendHandshake();
@@ -515,8 +532,32 @@ export default function App() {
         setAdbSelectedSerial(adb[0]?.serial ?? null);
       }
 
-      const mtpStatus = hasCommand('mtp_status') ? await getMtpStatus() : null;
-      setMtp(mtpStatus);
+      let mtpStatus: MtpStatus | null = null;
+      let mtpTargetChanged = false;
+      if (!hasCommand('mtp_status')) {
+        invalidateMtpObservation('unavailable');
+      } else {
+        try {
+          mtpStatus = normalizeMtpObservation(await getMtpStatus(true));
+          if (!mtpStatus) {
+            invalidateMtpObservation('disconnected');
+          } else {
+            mtpTargetChanged = mtpTargetRef.current !== mtpStatus.targetId;
+            if (mtpTargetChanged) {
+              setMtpObjects([]);
+              setStorageIndex(0);
+              setMtpPath((current) => current.length ? [] : current);
+            }
+            mtpTargetRef.current = mtpStatus.targetId;
+            setMtp(mtpStatus);
+            setMtpObservation('connected');
+          }
+        } catch (error) {
+          mtpStatus = null;
+          invalidateMtpObservation('failed', error instanceof Error ? error.message : String(error));
+        }
+      }
+      mtpCompleted = true;
 
       const matrix = hasCommand('workflow_capabilities') ? await getWorkflowCapabilities() : null;
       setCapabilities(matrix);
@@ -536,11 +577,12 @@ export default function App() {
       if (hasCommand('workflow_job_list')) await refreshJobs();
 
       if (mtpStatus?.storages.length) {
-        const safeIndex = Math.min(storageIndex, mtpStatus.storages.length - 1);
+        const safeIndex = mtpTargetChanged ? 0 : Math.min(storageIndex, mtpStatus.storages.length - 1);
+        const observedPath = mtpTargetChanged ? [] : mtpPath;
         setStorageIndex(safeIndex);
         if (hasCommand('mtp_list_directory')) {
           try {
-            setMtpObjects(await listMtpDirectory(safeIndex, mtpPath, mtpStatus.targetId));
+            setMtpObjects(await listMtpDirectory(safeIndex, observedPath, mtpStatus.targetId));
           } catch {
             setMtpPath([]);
             setMtpObjects(await listMtpDirectory(safeIndex, [], mtpStatus.targetId));
@@ -557,12 +599,15 @@ export default function App() {
         setUsbDevices([]);
         setUsbScanState('failed');
       }
+      if (!mtpCompleted) {
+        invalidateMtpObservation('failed', 'MTP was not observed because the transport refresh failed.');
+      }
       setNativeError(error instanceof Error ? error.message : String(error));
     } finally {
       refreshInFlight.current = false;
       setRefreshing(false);
     }
-  }, [storageIndex, mtpPath, transferBusy, adbSelectedSerial, selectedRecoveryUid, refreshJobs, hasCommand, nativeRuntime, registeredCommands]);
+  }, [storageIndex, mtpPath, transferBusy, adbSelectedSerial, selectedRecoveryUid, refreshJobs, hasCommand, nativeRuntime, registeredCommands, invalidateMtpObservation]);
 
   const retryJob = async (id: string) => {
     if (!hasCommand('workflow_job_retry') || transferBusy) return;
@@ -636,7 +681,7 @@ export default function App() {
   };
 
   const openStorage = async (index: number) => {
-    if (!mtp || transferBusy) return;
+    if (!mtp || mtpObservation !== 'connected' || transferBusy) return;
     setStorageIndex(index);
     setMtpPath([]);
     setNativeError(null);
@@ -649,7 +694,7 @@ export default function App() {
   };
 
   const openMtpFolder = async (path: string[]) => {
-    if (!mtp || transferBusy) return;
+    if (!mtp || mtpObservation !== 'connected' || transferBusy) return;
     setNativeError(null);
     try {
       setMtpObjects(await listMtpDirectory(storageIndex, path, mtp.targetId));
@@ -660,7 +705,7 @@ export default function App() {
   };
 
   const uploadFile = async () => {
-    if (!hasCommand('mtp_upload_path') || !mtp || transferBusy) return;
+    if (!hasCommand('mtp_upload_path') || !mtp || mtpObservation !== 'connected' || transferBusy) return;
     const source = await chooseUploadSource();
     if (!source) return;
 
@@ -679,7 +724,7 @@ export default function App() {
   };
 
   const downloadFile = async (object: MtpBrowserObject) => {
-    if (!hasCommand('mtp_download_path') || !mtp || object.isFolder || transferBusy) return;
+    if (!hasCommand('mtp_download_path') || !mtp || mtpObservation !== 'connected' || object.isFolder || transferBusy) return;
     const destination = await chooseDownloadDestination(object.filename || 'android-file');
     if (!destination) return;
 
@@ -2486,16 +2531,16 @@ export default function App() {
                 </p>
               </div>
               <span className={`rounded px-2 py-1 text-xs font-medium ${
-                mtp ? 'bg-emerald-950 text-emerald-300' : 'bg-slate-800 text-slate-400'
+                mtpObservation === 'connected' ? 'bg-emerald-950 text-emerald-300' : 'bg-slate-800 text-slate-400'
               }`}>
-                {mtp ? 'MTP connected' : 'No MTP session'}
+                {describeMtpObservation(mtpObservation)}
               </span>
             </div>
 
-            {!mtp ? (
+            {mtpProbeError && <p role="alert" className="mt-3 text-sm text-red-300">{mtpProbeError}</p>}
+            {!mtp || mtpObservation !== 'connected' ? (
               <div className="mt-5 rounded border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-400">
-                BobFWTools sees MTP independently from ADB. If the phone is physically visible at left but no
-                MTP session appears, unlock the phone and switch its USB preference to File transfer.
+                File actions require a completed observation of an active MTP target. If your phone is connected, check its USB file-transfer setting and retry the scan.
               </div>
             ) : (
               <>

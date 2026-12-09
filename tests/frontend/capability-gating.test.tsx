@@ -68,6 +68,7 @@ type BackendOptions = {
   adbDevices?: unknown[];
   usbDevices?: unknown[];
   mtpStatus?: unknown;
+  rejectMtpStatus?: boolean;
   mtpDirectory?: (path: string[]) => unknown[];
 };
 
@@ -90,6 +91,10 @@ function installBackend(options: BackendOptions = {}) {
 
     if (!commands.includes(command) && command !== 'frontend_backend_handshake') {
       return Promise.reject(new Error('command not registered in diagnostic edition: ' + command));
+    }
+
+    if (command === 'mtp_status' && options.rejectMtpStatus) {
+      return Promise.reject(new Error('MTP discovery failed in test'));
     }
 
     const response = (() => {
@@ -227,6 +232,23 @@ describe('capability manifest integration', () => {
 
     expect(await screen.findByText(/Recovery planning is unavailable in this build/i)).toBeTruthy();
     expect(called(backend.calls, 'bootforge_recovery_scan')).toBe(false);
+  });
+
+  it('does not report a completed disconnected MTP response as connected', async () => {
+    installBackend();
+    render(<App />);
+    expect(await screen.findByText('No MTP session in the last completed observation')).toBeTruthy();
+    expect(screen.queryByText('MTP connected', { exact: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Upload Mac file here/i })).toBeNull();
+  });
+
+  it('reports an MTP probe failure instead of claiming a completed empty session', async () => {
+    installBackend({ rejectMtpStatus: true });
+    render(<App />);
+    expect(await screen.findByText('MTP state unverified')).toBeTruthy();
+    expect(screen.getByText('MTP discovery failed in test')).toBeTruthy();
+    expect(screen.queryByText('No MTP session in the last completed observation')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Upload Mac file here/i })).toBeNull();
   });
 
   it('browses MTP folders while transfer commands are unavailable', async () => {
