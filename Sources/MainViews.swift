@@ -35,14 +35,14 @@ enum StudioModule: String, CaseIterable, Identifiable {
 }
 
 enum StudioTheme {
-    static let obsidianBg = Color(red: 0.039, green: 0.051, blue: 0.078)       // #0A0D14
-    static let railBg = Color(red: 0.051, green: 0.067, blue: 0.102)           // #0D111A
-    static let surfaceCard = Color(red: 0.067, green: 0.086, blue: 0.133)      // #111622
-    static let surfaceElevated = Color(red: 0.090, green: 0.118, blue: 0.180)  // #171E2E
-    static let cyanAccent = Color(red: 0.0, green: 0.898, blue: 1.0)           // #00E5FF
-    static let amberAccent = Color(red: 1.0, green: 0.702, blue: 0.0)          // #FFB300
-    static let borderSubtle = Color.white.opacity(0.08)
-    static let borderCyan = Color(red: 0.0, green: 0.898, blue: 1.0).opacity(0.28)
+    static let workspaceBg = Color(red: 1.0, green: 1.0, blue: 1.0)
+    static let railBg = Color(red: 0.965, green: 0.970, blue: 0.975)
+    static let surfaceCard = Color(red: 0.980, green: 0.982, blue: 0.985)
+    static let surfaceElevated = Color(red: 1.0, green: 0.953, blue: 0.918)
+    static let primaryAccent = Color(red: 0.639, green: 0.239, blue: 0.051) // #A33D0D
+    static let warningAccent = Color(red: 0.506, green: 0.314, blue: 0.0) // #815000
+    static let borderSubtle = Color.black.opacity(0.12)
+    static let borderAccent = Color(red: 0.639, green: 0.239, blue: 0.051).opacity(0.32)
 
     static func bundleImage(_ resourceName: String) -> NSImage? {
         if let url = Bundle.main.url(forResource: resourceName, withExtension: "png") {
@@ -58,7 +58,7 @@ struct StudioLaunchSplashOverlay: View {
 
     var body: some View {
         ZStack {
-            StudioTheme.obsidianBg.ignoresSafeArea()
+            StudioTheme.workspaceBg.ignoresSafeArea()
 
             if let hero = StudioTheme.bundleImage("SplashHero") {
                 Image(nsImage: hero)
@@ -70,9 +70,9 @@ struct StudioLaunchSplashOverlay: View {
 
             LinearGradient(
                 colors: [
-                    StudioTheme.obsidianBg.opacity(0.85),
-                    StudioTheme.obsidianBg.opacity(0.55),
-                    StudioTheme.obsidianBg.opacity(0.95)
+                    StudioTheme.workspaceBg.opacity(0.85),
+                    StudioTheme.workspaceBg.opacity(0.55),
+                    StudioTheme.workspaceBg.opacity(0.95)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -89,11 +89,11 @@ struct StudioLaunchSplashOverlay: View {
                         .overlay(
                             RoundedRectangle(cornerRadius: 26, style: .continuous)
                                 .stroke(
-                                    LinearGradient(colors: [StudioTheme.cyanAccent.opacity(0.7), StudioTheme.amberAccent.opacity(0.5)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                    LinearGradient(colors: [StudioTheme.primaryAccent.opacity(0.7), StudioTheme.warningAccent.opacity(0.5)], startPoint: .topLeading, endPoint: .bottomTrailing),
                                     lineWidth: 1.5
                                 )
                         )
-                        .shadow(color: StudioTheme.cyanAccent.opacity(pulse ? 0.45 : 0.2), radius: 28)
+                        .shadow(color: StudioTheme.primaryAccent.opacity(pulse ? 0.45 : 0.2), radius: 28)
                 }
 
                 VStack(spacing: 6) {
@@ -101,28 +101,28 @@ struct StudioLaunchSplashOverlay: View {
                         .font(.system(size: 26, weight: .heavy, design: .rounded))
                         .tracking(2.2)
                         .foregroundStyle(
-                            LinearGradient(colors: [.white, StudioTheme.cyanAccent], startPoint: .leading, endPoint: .trailing)
+                            LinearGradient(colors: [Color.primary, StudioTheme.primaryAccent], startPoint: .leading, endPoint: .trailing)
                         )
                     Text("PHOENIX FORGE · NATIVE MACOS HARDWARE WORKBENCH")
                         .font(.system(size: 11, weight: .bold, design: .monospaced))
                         .tracking(1.6)
-                        .foregroundColor(StudioTheme.amberAccent.opacity(0.92))
+                        .foregroundColor(StudioTheme.warningAccent.opacity(0.92))
                 }
 
                 HStack(spacing: 10) {
                     ProgressView()
                         .controlSize(.small)
-                        .tint(StudioTheme.cyanAccent)
-                    Text("Arming IOKit USB Hotplug & BootForge Engine...")
+                        .tint(StudioTheme.primaryAccent)
+                    Text("Starting workspace…")
                         .font(.system(size: 11.5, weight: .medium, design: .monospaced))
-                        .foregroundColor(.white.opacity(0.82))
+                        .foregroundColor(.primary)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 8)
                 .background(
                     Capsule()
                         .fill(StudioTheme.surfaceElevated.opacity(0.85))
-                        .overlay(Capsule().stroke(StudioTheme.borderCyan, lineWidth: 1))
+                        .overlay(Capsule().stroke(StudioTheme.borderAccent, lineWidth: 1))
                 )
             }
             .padding(40)
@@ -145,7 +145,7 @@ struct MainStudioView: View {
 
     var body: some View {
         ZStack {
-            StudioTheme.obsidianBg.ignoresSafeArea()
+            StudioTheme.workspaceBg.ignoresSafeArea()
 
             VStack(spacing: 0) {
                 TopHardwareBar(engine: engine)
@@ -167,7 +167,7 @@ struct MainStudioView: View {
                             Text("BOBFWTOOLS WORKSPACE")
                                 .font(.system(size: 10, weight: .bold, design: .monospaced))
                                 .tracking(1.1)
-                                .foregroundColor(StudioTheme.cyanAccent.opacity(0.8))
+                                .foregroundColor(StudioTheme.primaryAccent.opacity(0.8))
                                 .padding(.horizontal, 12)
                                 .padding(.top, 12)
                                 .padding(.bottom, 2)
@@ -189,40 +189,29 @@ struct MainStudioView: View {
                                 } label: {
                                     HStack(spacing: 8) {
                                         RoundedRectangle(cornerRadius: 2)
-                                            .fill(isSelected ? StudioTheme.cyanAccent : Color.clear)
+                                            .fill(isSelected ? StudioTheme.primaryAccent : Color.clear)
                                             .frame(width: 3, height: 18)
 
                                         Image(systemName: module.icon)
                                             .frame(width: 18)
-                                            .foregroundColor(isSelected ? StudioTheme.cyanAccent : (isTargetMatched ? .white.opacity(0.88) : .secondary.opacity(0.55)))
+                                            .foregroundColor(isSelected ? StudioTheme.primaryAccent : (isTargetMatched ? .primary : .secondary))
                                         Text(module.rawValue)
                                             .font(.system(size: 12.5, weight: isSelected ? .semibold : .regular))
                                             .lineLimit(1)
                                         Spacer()
-                                        if isTargetMatched && engine.activePlatform != .none && [.samsung, .apple, .fastboot].contains(module) {
-                                            Text("ACTIVE")
-                                                .font(.system(size: 8.5, weight: .bold, design: .monospaced))
-                                                .padding(.horizontal, 5)
-                                                .padding(.vertical, 1.5)
-                                                .background(RoundedRectangle(cornerRadius: 3).fill(Color.green.opacity(0.22)))
-                                                .foregroundColor(.green)
-                                        } else if !isTargetMatched && [.samsung, .apple].contains(module) {
-                                            Text("IDLE")
-                                                .font(.system(size: 8, weight: .semibold, design: .monospaced))
-                                                .foregroundColor(.secondary.opacity(0.5))
-                                        }
+
                                     }
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 7)
                                     .background(
                                         RoundedRectangle(cornerRadius: 8)
-                                            .fill(isSelected ? StudioTheme.cyanAccent.opacity(0.14) : Color.clear)
+                                            .fill(isSelected ? StudioTheme.primaryAccent.opacity(0.14) : Color.clear)
                                             .overlay(
                                                 RoundedRectangle(cornerRadius: 8)
-                                                    .stroke(isSelected ? StudioTheme.borderCyan : Color.clear, lineWidth: 1)
+                                                    .stroke(isSelected ? StudioTheme.borderAccent : Color.clear, lineWidth: 1)
                                             )
                                     )
-                                    .foregroundColor(isSelected ? .white : (isTargetMatched ? .white.opacity(0.85) : .secondary.opacity(0.7)))
+                                    .foregroundColor(isSelected ? StudioTheme.primaryAccent : (isTargetMatched ? .primary : .secondary))
                                 }
                                 .buttonStyle(.plain)
                             }
@@ -230,10 +219,10 @@ struct MainStudioView: View {
                             Spacer()
 
                             VStack(alignment: .leading, spacing: 5) {
-                                Text("NATIVE ENGINE STATUS")
+                                Text("TOOLS & PORTS")
                                     .font(.system(size: 9.5, weight: .bold, design: .monospaced))
                                     .tracking(0.8)
-                                    .foregroundColor(StudioTheme.amberAccent.opacity(0.85))
+                                    .foregroundColor(StudioTheme.warningAccent.opacity(0.85))
                                 BackendBadge(name: "BootForge USB (rusb)", path: engine.bootforgeBinaryPath)
                                 BackendBadge(name: "Samsung Modem (AT)", path: engine.selectedSerialPort.isEmpty ? "/dev/cu.SAMSUNG_MDM" : engine.selectedSerialPort, isDeviceNode: true)
                                 BackendBadge(name: "Android ADB", path: engine.toolPaths["adb"]!)
@@ -283,7 +272,7 @@ struct MainStudioView: View {
                             }
                             .padding(20)
                         }
-                        .background(StudioTheme.obsidianBg)
+                        .background(StudioTheme.workspaceBg)
                         .frame(minWidth: 540, maxWidth: .infinity)
                     }
 
@@ -304,7 +293,8 @@ struct MainStudioView: View {
                 .zIndex(50)
             }
         }
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(.light)
+        .tint(StudioTheme.primaryAccent)
         .frame(minWidth: 1180, minHeight: 740)
         .task {
             try? await Task.sleep(nanoseconds: 1_750_000_000)
@@ -325,8 +315,8 @@ struct TopHardwareBar: View {
     var gradeColor: Color {
         switch engine.connectionGrade {
         case "EXCELLENT": return .green
-        case "USABLE": return StudioTheme.cyanAccent
-        case "NONE": return StudioTheme.amberAccent
+        case "USABLE": return StudioTheme.primaryAccent
+        case "NONE": return StudioTheme.warningAccent
         default: return .secondary
         }
     }
@@ -342,20 +332,20 @@ struct TopHardwareBar: View {
                         .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                                .stroke(StudioTheme.borderCyan, lineWidth: 1)
+                                .stroke(StudioTheme.borderAccent, lineWidth: 1)
                         )
                 } else {
                     Image(systemName: "cpu.fill")
                         .font(.system(size: 20))
-                        .foregroundColor(StudioTheme.cyanAccent)
+                        .foregroundColor(StudioTheme.primaryAccent)
                 }
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("BobFWTools Studio")
+                    Text("BobFWTools")
                         .font(.system(size: 13.5, weight: .bold))
-                        .foregroundColor(.white)
+                        .foregroundColor(.primary)
                     Text("Phoenix Forge · Hardware & Firmware Workbench")
                         .font(.system(size: 10, weight: .medium, design: .monospaced))
-                        .foregroundColor(StudioTheme.cyanAccent.opacity(0.8))
+                        .foregroundColor(StudioTheme.primaryAccent.opacity(0.8))
                 }
             }
 
@@ -755,7 +745,7 @@ struct StudioWorkbenchHeroBanner: View {
                 colors: [
                     StudioTheme.surfaceCard.opacity(0.94),
                     StudioTheme.surfaceCard.opacity(0.76),
-                    StudioTheme.obsidianBg.opacity(0.88)
+                    StudioTheme.workspaceBg.opacity(0.88)
                 ],
                 startPoint: .leading,
                 endPoint: .trailing
@@ -770,41 +760,41 @@ struct StudioWorkbenchHeroBanner: View {
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .overlay(
                             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                .stroke(StudioTheme.borderCyan, lineWidth: 1.2)
+                                .stroke(StudioTheme.borderAccent, lineWidth: 1.2)
                         )
-                        .shadow(color: StudioTheme.cyanAccent.opacity(0.25), radius: 10)
+                        .shadow(color: StudioTheme.primaryAccent.opacity(0.25), radius: 10)
                 }
 
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 8) {
-                        Text("PHOENIX FORGE HARDWARE BENCH")
+                        Text("BOBFWTOOLS HARDWARE WORKBENCH")
                             .font(.system(size: 14.5, weight: .heavy, design: .rounded))
                             .tracking(0.8)
-                            .foregroundColor(.white)
-                        Text("LIVE TELEMETRY")
+                            .foregroundColor(.primary)
+                        Text("DEVICE OVERVIEW")
                             .font(.system(size: 9, weight: .bold, design: .monospaced))
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
-                            .background(Capsule().fill(StudioTheme.cyanAccent.opacity(0.18)))
-                            .foregroundColor(StudioTheme.cyanAccent)
+                            .background(Capsule().fill(StudioTheme.primaryAccent.opacity(0.18)))
+                            .foregroundColor(StudioTheme.primaryAccent)
                     }
 
-                    Text("Native BootForge USB Descriptor Engine · Apple iOS/iPadOS & 20+ Android OEM Silicon Matrix")
+                    Text("Device detection, connection diagnostics and firmware inspection")
                         .font(.system(size: 11.5))
-                        .foregroundColor(.white.opacity(0.75))
+                        .foregroundColor(.secondary)
 
                     HStack(spacing: 10) {
                         Label("\(engine.devices.count) Target\(engine.devices.count == 1 ? "" : "s")", systemImage: "cable.connector")
                             .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                            .foregroundColor(engine.devices.isEmpty ? StudioTheme.amberAccent : .green)
+                            .foregroundColor(engine.devices.isEmpty ? StudioTheme.warningAccent : .green)
                         Text("·").foregroundColor(.secondary)
                         Label("Link: \(engine.connectionGrade)", systemImage: "waveform.path.ecg")
                             .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                            .foregroundColor(StudioTheme.cyanAccent)
+                            .foregroundColor(StudioTheme.primaryAccent)
                         Text("·").foregroundColor(.secondary)
-                        Label("IOKit Hotplug Armed", systemImage: "bolt.shield.fill")
+                        Label("USB connection status", systemImage: "cable.connector")
                             .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                            .foregroundColor(.white.opacity(0.78))
+                            .foregroundColor(.secondary)
                     }
                 }
 
@@ -818,7 +808,7 @@ struct StudioWorkbenchHeroBanner: View {
         .overlay(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(
-                    LinearGradient(colors: [StudioTheme.borderCyan, StudioTheme.amberAccent.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    LinearGradient(colors: [StudioTheme.borderAccent, StudioTheme.warningAccent.opacity(0.22)], startPoint: .topLeading, endPoint: .bottomTrailing),
                     lineWidth: 1
                 )
         )
@@ -5978,7 +5968,7 @@ struct BobFWDatabaseMonitorView: View {
                         .foregroundColor(.gray)
                     Text("\(loggedRowsCount)")
                         .font(.system(size: 22, weight: .bold, design: .monospaced))
-                        .foregroundColor(.white)
+                        .foregroundColor(.primary)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 

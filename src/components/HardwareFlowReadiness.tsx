@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   isTauriRuntime,
   buildHardwareFlowReadinessReport,
@@ -20,22 +20,30 @@ export default function HardwareFlowReadiness() {
   const [exportedPacketPath, setExportedPacketPath] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const actionInFlight = useRef(false);
+
   const runAudit = async () => {
-    if (!nativeRuntime || busy) return;
+    if (!nativeRuntime || actionInFlight.current) return;
+    actionInFlight.current = true;
     setBusy(true);
+    setReport(null);
+    setExportedPacketPath(null);
     setError(null);
     try {
       setReport(await buildHardwareFlowReadinessReport());
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      actionInFlight.current = false;
       setBusy(false);
     }
   };
 
   const exportPacket = async (task: HardwareFlowReadinessReport['qualificationQueue'][number]) => {
-    if (!nativeRuntime || exportingWorkflowId) return;
+    if (!nativeRuntime || actionInFlight.current) return;
+    actionInFlight.current = true;
     setExportingWorkflowId(task.workflowId);
+    setExportedPacketPath(null);
     setError(null);
     try {
       const path = await exportHardwareQualificationPacket(task);
@@ -43,6 +51,7 @@ export default function HardwareFlowReadiness() {
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
     } finally {
+      actionInFlight.current = false;
       setExportingWorkflowId(null);
     }
   };
@@ -54,14 +63,14 @@ export default function HardwareFlowReadiness() {
   }, []);
 
   return (
-    <div className="mt-4 rounded-xl border border-violet-900/60 bg-violet-950/10 p-4">
+    <div className="mt-4 rounded-xl border border-orange-900/60 bg-orange-950/10 p-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-violet-400">
-            Auto Hardware Readiness
+          <div className="text-[10px] font-semibold uppercase tracking-[0.24em] text-orange-400">
+            Hardware readiness
           </div>
           <div className="mt-1 text-sm font-semibold text-white">
-            Detect once. Show only the workflows that actually fit the connected hardware.
+            Read-only readiness assessment
           </div>
           <div className="mt-1 max-w-3xl text-xs leading-5 text-slate-500">
             This pass runs read-only probes in parallel across workstation tools, ADB, Fastboot, MTP,
@@ -72,11 +81,11 @@ export default function HardwareFlowReadiness() {
         </div>
         <button
           type="button"
-          disabled={!nativeRuntime || busy}
+          disabled={!nativeRuntime || busy || Boolean(exportingWorkflowId)}
           onClick={() => void runAudit()}
-          className="rounded bg-violet-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40 hover:bg-violet-600"
+          className="rounded bg-orange-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40 hover:bg-orange-600"
         >
-          {busy ? 'Running full safe audit…' : 'Run full safe hardware audit'}
+          {busy ? 'Checking hardware…' : 'Run readiness check'}
         </button>
       </div>
 
@@ -99,7 +108,7 @@ export default function HardwareFlowReadiness() {
               </div>
             </div>
             <div className="rounded border border-slate-800 bg-black/20 p-3">
-              <div className="text-[10px] uppercase tracking-wide text-slate-500">Detected hardware</div>
+              <div className="text-[10px] uppercase tracking-wide text-slate-500">Observed transports</div>
               <div className="mt-1 text-sm font-semibold text-white">
                 {report.transportDevices.length} USB · {report.adbDevices.length} ADB · {report.fastbootSerials.length} Fastboot
               </div>
@@ -213,7 +222,7 @@ export default function HardwareFlowReadiness() {
                 )}
 
                 <div className="mt-2 rounded border border-slate-800 bg-black/20 p-2">
-                  <div className="text-[10px] font-semibold text-slate-400">Next automatic/guided step</div>
+                  <div className="text-[10px] font-semibold text-slate-400">Next step</div>
                   {lane.nextSteps.map((step) => (
                     <div key={step} className="mt-1 text-[10px] leading-4 text-slate-600">{step}</div>
                   ))}
@@ -242,7 +251,7 @@ export default function HardwareFlowReadiness() {
                         </span>
                         <button
                           type="button"
-                          disabled={Boolean(exportingWorkflowId)}
+                          disabled={!nativeRuntime || busy || Boolean(exportingWorkflowId)}
                           onClick={() => void exportPacket(task)}
                           className="rounded border border-slate-700 px-2 py-1 text-[10px] font-semibold text-slate-300 disabled:opacity-40 hover:bg-slate-800"
                         >

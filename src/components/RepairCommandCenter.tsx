@@ -101,6 +101,8 @@ function Badge({ children, on }: { children: string; on: boolean }) {
 export default function RepairCommandCenter() {
   const nativeRuntime = isTauriRuntime();
   const [catalog, setCatalog] = useState<WorkflowPolicy[]>([]);
+  const [observationState, setObservationState] = useState<'pending' | 'ready' | 'failed'>('pending');
+  const [observationError, setObservationError] = useState<string | null>(null);
   const [allowlist, setAllowlist] = useState<string[]>([]);
   const [edlDevices, setEdlDevices] = useState<UsbDeviceRecord[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -292,8 +294,11 @@ export default function RepairCommandCenter() {
   const reserved = useMemo(() => catalog.filter((item) => !item.activeInBobfwtools), [catalog]);
 
   const workflowLiveStatus = (workflow: WorkflowPolicy): { label: string; detail: string; ready: boolean } => {
+    if (!nativeRuntime || observationState !== 'ready') {
+      return { label: 'NOT VERIFIED', detail: 'A completed native observation is required before reporting readiness.', ready: false };
+    }
     if (workflow.id === 'diagnostics.usb-scan') {
-      return { label: 'READY NOW', detail: 'Read-only USB evidence can run without a destructive gate.', ready: true };
+      return { label: 'READ-ONLY SCAN', detail: 'Run the USB scan to collect current evidence.', ready: false };
     }
     if (workflow.platform === 'android' && selectedAdbDevice && !selectedAdbDevice.authorized) {
       return {
@@ -341,7 +346,7 @@ export default function RepairCommandCenter() {
         ready: false,
       };
     }
-    return { label: 'READY', detail: 'Required live target is selected; normal workflow gates still apply.', ready: true };
+    return { label: 'POLICY QUALIFICATION RECORDED', detail: 'A qualification is recorded in the policy; current target and execution gates still apply.', ready: false };
   };
 
   useEffect(() => {
@@ -362,7 +367,10 @@ export default function RepairCommandCenter() {
   useEffect(() => {
     if (!nativeRuntime) return;
     let cancelled = false;
+    let loading = false;
     const load = async () => {
+      if (loading) return;
+      loading = true;
       try {
         const [policies, partitions, edl, adb, transport, programmers, readiness, chipsets, bindings] = await Promise.all([
           getWorkflowPolicyCatalog(),
@@ -376,6 +384,8 @@ export default function RepairCommandCenter() {
           scanDriverBindings(),
         ]);
         if (cancelled) return;
+        setObservationState('ready');
+        setObservationError(null);
         setCatalog(policies);
         setAllowlist(partitions);
         setEdlDevices(edl);
@@ -392,13 +402,28 @@ export default function RepairCommandCenter() {
             .map((device) => `usb:${device.deviceUid}`),
         ];
         setSelectedTargetKey((current) =>
-          current && availableTargetKeys.includes(current) ? current : (availableTargetKeys[0] || '')
+          current && availableTargetKeys.includes(current) ? current : (availableTargetKeys.length === 1 ? availableTargetKeys[0] : '')
         );
         setBackupPartition((current) =>
           partitions.length && !partitions.includes(current) ? partitions[0] : current
         );
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : String(err));
+        if (!cancelled) {
+          setObservationState('failed');
+          setObservationError(err instanceof Error ? err.message : String(err));
+          setCatalog([]);
+          setAllowlist([]);
+          setEdlDevices([]);
+          setAdbDevices([]);
+          setTransportDevices([]);
+          setWorkstation(null);
+          setDriverBindings([]);
+          setEdlProgrammers([]);
+          setFirmwareCatalog([]);
+          setSelectedTargetKey('');
+        }
+      } finally {
+        loading = false;
       }
     };
     void load();
@@ -603,10 +628,10 @@ export default function RepairCommandCenter() {
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
           <div className="text-[10px] font-semibold uppercase tracking-[0.28em] text-orange-400">
-            Bobby&apos;s Repair Command Center
+            Repair Command Center
           </div>
           <h2 className="mt-1 text-lg font-semibold tracking-tight text-white">
-            One control plane. Every repair lane tells the truth.
+            Device workflows and prerequisites
           </h2>
           <p className="mt-2 max-w-3xl text-sm leading-6 text-slate-400">
             BobFWTools groups workflows by platform and risk, then exposes the exact gates still required before execution:
@@ -616,7 +641,7 @@ export default function RepairCommandCenter() {
         <div className="rounded-lg border border-slate-800 bg-black/30 px-3 py-2 text-right">
           <div className="text-[10px] uppercase tracking-wide text-slate-600">EDL 9008</div>
           <div className={edlDevices.length ? 'mt-1 text-sm font-semibold text-emerald-300' : 'mt-1 text-sm font-semibold text-slate-500'}>
-            {!nativeRuntime ? 'Unavailable in preview' : error ? 'Unverified' : edlDevices.length ? edlDevices.length + ' device(s) live' : 'not detected'}
+            {!nativeRuntime ? 'Unavailable in preview' : observationState === 'pending' ? 'Checking…' : observationState === 'failed' ? 'Unverified' : edlDevices.length ? edlDevices.length + ' device(s) observed' : 'Not detected'}
           </div>
         </div>
       </div>
@@ -624,6 +649,12 @@ export default function RepairCommandCenter() {
       {error && (
         <div className="mt-4 rounded border border-red-900 bg-red-950/20 p-3 text-xs text-red-300">
           Command Center backend error: {error}
+        </div>
+      )}
+
+      {observationError && (
+        <div role="alert" className="mt-4 rounded border border-red-900 bg-red-950/20 p-3 text-xs text-red-300">
+          Device and workstation observation failed: {observationError}
         </div>
       )}
 
@@ -652,7 +683,7 @@ export default function RepairCommandCenter() {
           </label>
           <div className="rounded border border-slate-800 bg-black/20 px-3 py-2 text-right">
             <div className="text-[10px] uppercase tracking-wide text-slate-600">Applicable workflows</div>
-            <div className="mt-1 text-sm font-semibold text-cyan-300">{nativeRuntime ? active.length : "Unavailable"}</div>
+            <div className="mt-1 text-sm font-semibold text-cyan-300">{!nativeRuntime ? 'Unavailable' : observationState === 'ready' ? active.length : 'Unverified'}</div>
           </div>
         </div>
         <div className="mt-2 text-[11px] text-slate-500">
@@ -665,7 +696,7 @@ export default function RepairCommandCenter() {
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Workstation readiness</div>
             <div className="mt-1 text-sm font-medium text-white">
-              {workstation ? workstation.os + ' / ' + workstation.architecture : 'Checking host...'}
+              {!nativeRuntime ? 'Unavailable in preview' : workstation ? workstation.os + ' / ' + workstation.architecture : observationState === 'failed' ? 'Host observation failed' : 'Checking host…'}
             </div>
             <div className="mt-1 text-xs text-slate-500">
               {workstation?.workspaceRoot || 'BobFWTools workspace not resolved yet'}
@@ -673,8 +704,9 @@ export default function RepairCommandCenter() {
           </div>
           <button
             type="button"
-            disabled={initializing}
+            disabled={!nativeRuntime || initializing}
             onClick={() => {
+              if (!nativeRuntime || initializing) return;
               setInitializing(true);
               void initializeWorkstation()
                 .then(setWorkstation)
@@ -701,7 +733,7 @@ export default function RepairCommandCenter() {
                           ? 'text-[10px] text-amber-300'
                           : 'text-[10px] text-slate-500'
                     }>
-                      {tool.present ? 'ready' : tool.requiredForCoreAndroidService ? 'missing' : 'optional'}
+                      {tool.present ? 'found' : tool.requiredForCoreAndroidService ? 'missing' : 'optional'}
                     </span>
                   </div>
                   <div className="mt-1 text-[10px] text-slate-600">{tool.detail}</div>
@@ -1686,7 +1718,7 @@ export default function RepairCommandCenter() {
           <div>
             <div className="text-[10px] font-semibold uppercase tracking-wide text-cyan-500">Selected-device workflows</div>
             <div className="mt-1 text-xs text-slate-500">
-              {selectedTarget ? selectedTarget.label : 'Connect/select a supported device to reveal its repair lanes.'}
+              {selectedTarget ? selectedTarget.label : 'Connect or select a supported device to view applicable workflows.'}
             </div>
           </div>
         </div>
