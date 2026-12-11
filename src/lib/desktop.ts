@@ -1,4 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
+import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { open, save } from '@tauri-apps/plugin-dialog';
 
 export type MtpStorageSummary = {
@@ -45,6 +45,12 @@ export type UsbDeviceRecord = {
 
 function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+// A browser preview must never attempt a native command or imply a completed scan.
+function invoke<T>(...args: Parameters<typeof tauriInvoke>): Promise<T> {
+  if (!isTauriRuntime()) return Promise.reject(new Error('Native desktop runtime required. Open the installed BobFWTools application.'));
+  return tauriInvoke<T>(...args);
 }
 
 export type FrontendBackendHandshake = {

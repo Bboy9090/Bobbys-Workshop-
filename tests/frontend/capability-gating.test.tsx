@@ -68,6 +68,7 @@ type BackendOptions = {
   adbDevices?: unknown[];
   usbDevices?: unknown[];
   mtpStatus?: unknown;
+  rejectMtpStatus?: boolean;
   mtpDirectory?: (path: string[]) => unknown[];
 };
 
@@ -90,6 +91,10 @@ function installBackend(options: BackendOptions = {}) {
 
     if (!commands.includes(command) && command !== 'frontend_backend_handshake') {
       return Promise.reject(new Error('command not registered in diagnostic edition: ' + command));
+    }
+
+    if (command === 'mtp_status' && options.rejectMtpStatus) {
+      return Promise.reject(new Error('MTP discovery failed in test'));
     }
 
     const response = (() => {
@@ -184,6 +189,27 @@ describe('capability manifest integration', () => {
       .map((entry) => entry.command)
       .filter((name) => name !== 'tauri_get_registered_commands' && name !== 'frontend_backend_handshake');
     expect(gated).toEqual([]);
+    expect(await screen.findByText(/Native capability discovery failed\. USB state is unverified/)).toBeTruthy();
+    expect(screen.getByRole('status', { name: 'Capability discovery failed' })).toBeTruthy();
+    expect((screen.getByRole('button', { name: 'Retry capability discovery' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it('recovers after explicit manifest retry without invoking gated commands during failure', async () => {
+    const options = { rejectManifest: true };
+    const backend = installBackend(options);
+    render(<App />);
+
+    const retry = await screen.findByRole('button', { name: 'Retry capability discovery' });
+    await waitFor(() => expect(called(backend.calls, 'frontend_backend_handshake')).toBe(true));
+    expect(backend.calls.every(({ command }) => command === 'tauri_get_registered_commands' || command === 'frontend_backend_handshake')).toBe(true);
+    options.rejectManifest = false;
+    fireEvent.click(retry);
+
+    await waitFor(() => expect(backend.calls.filter(({ command }) => command === 'tauri_get_registered_commands')).toHaveLength(2));
+    await waitFor(() => expect(called(backend.calls, 'bootforgeusb_scan')).toBe(true));
+    expect(await screen.findByText(/No USB device observed in the last completed scan/)).toBeTruthy();
+    expect(screen.queryByRole('status', { name: 'Capability discovery failed' })).toBeNull();
+    for (const writeCommand of COMMANDS.qualified) expect(called(backend.calls, writeCommand)).toBe(false);
   });
 
   it('discovers ADB when the USB scanner is unavailable', async () => {
@@ -206,6 +232,23 @@ describe('capability manifest integration', () => {
 
     expect(await screen.findByText(/Recovery planning is unavailable in this build/i)).toBeTruthy();
     expect(called(backend.calls, 'bootforge_recovery_scan')).toBe(false);
+  });
+
+  it('does not report a completed disconnected MTP response as connected', async () => {
+    installBackend();
+    render(<App />);
+    expect(await screen.findByText('No MTP session in the last completed observation')).toBeTruthy();
+    expect(screen.queryByText('MTP connected', { exact: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Upload Mac file here/i })).toBeNull();
+  });
+
+  it('reports an MTP probe failure instead of claiming a completed empty session', async () => {
+    installBackend({ rejectMtpStatus: true });
+    render(<App />);
+    expect(await screen.findByText('MTP state unverified')).toBeTruthy();
+    expect(screen.getByText('MTP discovery failed in test')).toBeTruthy();
+    expect(screen.queryByText('No MTP session in the last completed observation')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Upload Mac file here/i })).toBeNull();
   });
 
   it('browses MTP folders while transfer commands are unavailable', async () => {
@@ -246,6 +289,71 @@ describe('capability manifest integration', () => {
     fireEvent.click(download);
     expect(called(backend.calls, 'mtp_upload_path')).toBe(false);
     expect(called(backend.calls, 'mtp_download_path')).toBe(false);
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    expect(backend.calls.filter(({ command }) => command === 'frontend_backend_handshake')).toHaveLength(1);
+    expect(screen.getByText('photo.jpg')).toBeTruthy();
+  });
+
+  it('clears stale folder contents and locks transfers when directory browsing fails', async () => {
+    const backend = installBackend({
+      mtpStatus: {
+        ...disconnectedMtp,
+        connected: true,
+        targetId: 'a'.repeat(64),
+        storages: [{ description: 'Internal storage', freeSpaceBytes: 1024 }],
+        capabilities: ['list', 'download', 'upload'],
+      },
+      mtpDirectory: (path) => {
+        if (path.length) throw new Error('Folder unavailable in test');
+        return [{ filename: 'DCIM', path: ['DCIM'], isFolder: true, sizeBytes: 0 }];
+      },
+    });
+    render(<App />);
+    const row = (await screen.findByText('DCIM')).closest('li');
+    expect(row).toBeTruthy();
+    await waitFor(() => expect((within(row!).getByRole('button', { name: 'Open' }) as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(within(row!).getByRole('button', { name: 'Open' }));
+    expect(await screen.findByText(/Folder contents unverified: Folder unavailable in test/)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    expect((screen.getByRole('button', { name: /Upload Mac file here/i }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByText('No visible objects in the last completed folder listing.')).toBeNull();
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 300)); });
+    expect(backend.calls.filter(({ command }) => command === 'frontend_backend_handshake')).toHaveLength(1);
+    expect(screen.getByText(/Folder contents unverified: Folder unavailable in test/)).toBeTruthy();
+    expect((screen.getByRole('button', { name: /Upload Mac file here/i }) as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('holds refresh and duplicate file-picker requests until cancellation', async () => {
+    const backend = installBackend({
+      mtpStatus: {
+        ...disconnectedMtp,
+        connected: true,
+        targetId: 'a'.repeat(64),
+        storages: [{ description: 'Internal storage', freeSpaceBytes: 1024 }],
+        capabilities: ['list', 'download', 'upload'],
+      },
+    });
+    let cancelPicker: (() => void) | undefined;
+    mocks.open.mockImplementation(() => new Promise<null>((resolve) => {
+      cancelPicker = () => resolve(null);
+    }));
+    render(<App />);
+    const upload = await screen.findByRole('button', { name: /Upload Mac file here/i });
+    await waitFor(() => expect((upload as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(upload);
+    await waitFor(() => expect(mocks.open).toHaveBeenCalledTimes(1));
+    const scan = screen.getByRole('button', { name: 'Scan now' });
+    expect((scan as HTMLButtonElement).disabled).toBe(true);
+    expect((upload as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(scan);
+    fireEvent.click(upload);
+    expect(mocks.open).toHaveBeenCalledTimes(1);
+    expect(backend.calls.filter(({ command }) => command === 'frontend_backend_handshake')).toHaveLength(1);
+    expect(cancelPicker).toBeDefined();
+    await act(async () => { cancelPicker?.(); });
+    await waitFor(() => expect((upload as HTMLButtonElement).disabled).toBe(false));
+    expect(called(backend.calls, 'mtp_upload_path')).toBe(false);
+    expect(backend.calls.filter(({ command }) => command === 'frontend_backend_handshake')).toHaveLength(1);
   });
 
   it('keeps read-only ADB diagnostics enabled without granting qualified write commands', async () => {

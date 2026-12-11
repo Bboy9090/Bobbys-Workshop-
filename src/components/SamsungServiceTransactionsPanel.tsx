@@ -7,6 +7,8 @@ function stageLabel(stage: string): string {
 export default function SamsungServiceTransactionsPanel() {
   const {
     orderedTransactions,
+    nativeRuntime,
+    streamError,
     activeCount,
     removeTransaction,
     clearTerminalTransactions,
@@ -28,7 +30,7 @@ export default function SamsungServiceTransactionsPanel() {
         </div>
         <div className="flex items-center gap-2">
           <span className="rounded bg-slate-900 px-2 py-1 text-[10px] text-slate-400">
-            active {activeCount}
+            {nativeRuntime && !streamError ? "active " + activeCount : "Telemetry unavailable"}
           </span>
           <button
             type="button"
@@ -41,7 +43,8 @@ export default function SamsungServiceTransactionsPanel() {
         </div>
       </div>
 
-      {!orderedTransactions.length ? (
+      {(!nativeRuntime || streamError) && <div role="status" className="mt-3 text-xs text-slate-600">{!nativeRuntime ? "Native Samsung telemetry unavailable in browser preview." : "Samsung event subscription failed: " + streamError}</div>}
+      {!orderedTransactions.length && nativeRuntime && !streamError ? (
         <div className="mt-3 rounded border border-slate-800 bg-black/20 p-3 text-xs text-slate-600">
           No Samsung service transactions are currently being tracked.
         </div>

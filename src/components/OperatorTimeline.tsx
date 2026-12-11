@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { isTauriRuntime } from '../lib/desktop';
 
 type DeviceHotplugEvent = {
   type: string;
@@ -32,7 +33,11 @@ function eventTone(type: string): string {
 export default function OperatorTimeline() {
   const [entries, setEntries] = useState<TimelineEntry[]>([]);
 
+  const nativeRuntime = isTauriRuntime();
+  const [streamError, setStreamError] = useState<string | null>(null);
+
   useEffect(() => {
+    if (!nativeRuntime) return;
     let alive = true;
     let unlisten: (() => void) | undefined;
 
@@ -52,13 +57,15 @@ export default function OperatorTimeline() {
     }).then((fn) => {
       if (alive) unlisten = fn;
       else fn();
+    }).catch((error) => {
+      if (alive) setStreamError(error instanceof Error ? error.message : String(error));
     });
 
     return () => {
       alive = false;
       unlisten?.();
     };
-  }, []);
+  }, [nativeRuntime]);
 
   return (
     <section className="mb-4 rounded-xl border border-slate-800 bg-slate-900/50 p-5">
@@ -81,9 +88,10 @@ export default function OperatorTimeline() {
         </button>
       </div>
 
+      {entries.length > 0 && streamError && <div role="alert" className="mt-3 text-sm text-red-300">{streamError}</div>}
       {entries.length === 0 ? (
         <div className="mt-4 rounded border border-slate-800 bg-slate-950/50 p-4 text-sm text-slate-600">
-          Waiting for a USB connection or disconnect event…
+          {!nativeRuntime ? "Native USB event stream unavailable in browser preview." : streamError ? "USB event subscription failed: " + streamError : "Waiting for a USB connection or disconnect event..."}
         </div>
       ) : (
         <div className="mt-4 max-h-80 space-y-2 overflow-y-auto pr-1">

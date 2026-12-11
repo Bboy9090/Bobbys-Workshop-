@@ -1,5 +1,7 @@
 import { invoke } from '@tauri-apps/api/core';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { describeUsbScan, type UsbScanState } from './lib/usbScanStatus';
+import { describeMtpObservation, normalizeMtpObservation, type MtpObservationState } from './lib/mtpObservation';
 import { FeatureGate } from './components/Guard/FeatureGate';
 import { canRefreshWithManifest, hasRegisteredCommand } from './lib/featureGates';
 import RepairCommandCenter from './components/RepairCommandCenter';
@@ -104,6 +106,12 @@ function sameIdentityValue(a?: string | null, b?: string | null): boolean {
 export default function App() {
   const [usbDevices, setUsbDevices] = useState<UsbDeviceRecord[]>([]);
   const [mtp, setMtp] = useState<MtpStatus | null>(null);
+  const [mtpObservation, setMtpObservation] = useState<MtpObservationState>('idle');
+  const [mtpProbeError, setMtpProbeError] = useState<string | null>(null);
+  const mtpTargetRef = useRef<string | null>(null);
+  const mtpActionInFlight = useRef(false);
+  const [mtpFolderState, setMtpFolderState] = useState<'idle' | 'loading' | 'ready' | 'failed' | 'unavailable'>('idle');
+  const [mtpFolderError, setMtpFolderError] = useState<string | null>(null);
   const [adbDevices, setAdbDevices] = useState<AdbDeviceRecord[]>([]);
   const [fastbootModeDevices, setFastbootModeDevices] = useState<string[]>([]);
   const [modeActionBusy, setModeActionBusy] = useState<string | null>(null);
@@ -145,6 +153,10 @@ export default function App() {
   const [lockedRecoveryIdentity, setLockedRecoveryIdentity] = useState<LockedRecoveryFirmwareIdentity | null>(null);
   const nativeRuntime = useMemo(() => isTauriRuntime(), []);
   const [registeredCommands, setRegisteredCommands] = useState<string[] | null>(null);
+  const [manifestError, setManifestError] = useState<string | null>(null);
+  const [manifestAttempt, setManifestAttempt] = useState(0);
+  const [usbScanState, setUsbScanState] = useState<UsbScanState>('idle');
+  const refreshInFlight = useRef(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -153,23 +165,52 @@ export default function App() {
       return;
     }
 
+    setRegisteredCommands(null);
+    setManifestError(null);
+    setHandshake(null);
+    setNativeError(null);
     invoke<string[]>('tauri_get_registered_commands')
       .then((commands) => {
+        if (!Array.isArray(commands) || !commands.every((command) => typeof command === 'string')) {
+          throw new Error('Native command manifest is invalid.');
+        }
         if (!cancelled) setRegisteredCommands(commands);
       })
-      .catch(() => {
-        if (!cancelled) setRegisteredCommands([]);
+      .catch((error) => {
+        if (!cancelled) {
+          setRegisteredCommands(null);
+          setManifestError(error instanceof Error ? error.message : String(error));
+          // This independent read-only handshake remains available when discovery fails.
+          // Never start device scans or infer a command manifest from its response.
+          void frontendBackendHandshake()
+            .then((hello) => {
+              if (!cancelled) setHandshake(hello);
+            })
+            .catch((handshakeError) => {
+              if (!cancelled) {
+                setHandshake(null);
+                setNativeError(handshakeError instanceof Error ? handshakeError.message : String(handshakeError));
+              }
+            });
+        }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [nativeRuntime]);
+  }, [nativeRuntime, manifestAttempt]);
 
   const hasCommand = useCallback(
     (command: string) => hasRegisteredCommand(registeredCommands, command),
     [registeredCommands],
   );
+  const usbStatus = describeUsbScan({
+    nativeRuntime,
+    manifest: manifestError !== null ? 'failed' : registeredCommands === null ? 'pending' : 'ready',
+    commandAvailable: hasCommand('bootforgeusb_scan'),
+    scanState: usbScanState,
+    deviceCount: usbDevices.length,
+  });
 
   const filteredPackages = useMemo(() => {
     const q = packageQuery.trim().toLowerCase();
@@ -272,7 +313,7 @@ export default function App() {
     const serial = selectedDiagnosticUsb.serialNumber?.trim() || null;
     const normalizedMode = `${selectedDiagnosticUsb.mode} ${selectedDiagnosticUsb.platformHint}`.toLowerCase();
     const adbMatch = !!serial && adbDevices.some((device) => device.serial === serial && device.authorized);
-    const mtpMatch = !!serial && !!mtp?.serialNumber && mtp.serialNumber === serial;
+    const mtpMatch = mtpObservation === 'connected' && !!serial && !!mtp?.serialNumber && mtp.serialNumber === serial;
     const actions: { id: string; label: string; ready: boolean; reason: string }[] = [
       {
         id: 'usb-observation',
@@ -340,7 +381,7 @@ export default function App() {
     );
 
     return actions;
-  }, [selectedDiagnosticUsb, adbDevices, mtp]);
+  }, [selectedDiagnosticUsb, adbDevices, mtp, mtpObservation]);
 
   const selectedNextAction = useMemo(() => {
     if (!selectedDiagnosticUsb) {
@@ -401,17 +442,64 @@ export default function App() {
     }
   }, [nativeRuntime, hasCommand]);
 
+  const invalidateMtpObservation = useCallback((state: MtpObservationState, error: string | null = null) => {
+    mtpTargetRef.current = null;
+    setMtp(null);
+    setMtpObservation(state);
+    setMtpProbeError(error);
+    setMtpFolderState(state === 'unavailable' ? 'unavailable' : 'idle');
+    setMtpFolderError(null);
+    setMtpObjects([]);
+    setStorageIndex(0);
+    setMtpPath((current) => current.length ? [] : current);
+  }, []);
+
+  const readMtpFolder = useCallback(async (index: number, path: string[], targetId: string) => {
+    setMtpFolderState('loading');
+    setMtpFolderError(null);
+    setMtpObjects([]);
+    setStorageIndex(index);
+    setMtpPath((current) => current.length === path.length && current.every((segment, i) => segment === path[i]) ? current : path);
+    try {
+      const objects = await listMtpDirectory(index, path, targetId);
+      if (!Array.isArray(objects)) throw new Error('Native MTP directory response is invalid.');
+      setMtpObjects(objects);
+      setMtpFolderState('ready');
+    } catch (error) {
+      setMtpObjects([]);
+      setMtpFolderState('failed');
+      setMtpFolderError(error instanceof Error ? error.message : String(error));
+    }
+  }, []);
+
   const refresh = useCallback(async () => {
-    if (transferBusy) return;
+    if (!nativeRuntime || transferBusy || refreshInFlight.current || mtpActionInFlight.current) return;
     if (!canRefreshWithManifest(nativeRuntime, registeredCommands)) return;
+    refreshInFlight.current = true;
     setRefreshing(true);
+    setUsbScanState('scanning');
+    setMtpObservation(hasCommand('mtp_status') ? 'scanning' : 'unavailable');
+    setMtpProbeError(null);
+    setMtpFolderState(hasCommand('mtp_list_directory') ? 'loading' : 'unavailable');
+    setMtpFolderError(null);
     setNativeError(null);
+    let usbCompleted = false;
+    let mtpCompleted = false;
 
     try {
       const hello = await frontendBackendHandshake();
       setHandshake(hello);
-      const devices = hasCommand('bootforgeusb_scan') ? await getNativeUsbDevices() : [];
-      setUsbDevices(devices);
+      if (hello?.status !== 'ready') throw new Error('Native desktop handshake is not ready.');
+      if (hasCommand('bootforgeusb_scan')) {
+        const devices = await getNativeUsbDevices();
+        if (!Array.isArray(devices)) throw new Error('Native USB scan returned an invalid result.');
+        setUsbDevices(devices);
+        usbCompleted = true;
+        setUsbScanState('complete');
+      } else {
+        setUsbDevices([]);
+        setUsbScanState('idle');
+      }
 
       try {
         const recovery = hasCommand('bootforge_recovery_scan') ? await scanRecoveryCandidates() : [];
@@ -469,8 +557,32 @@ export default function App() {
         setAdbSelectedSerial(adb[0]?.serial ?? null);
       }
 
-      const mtpStatus = hasCommand('mtp_status') ? await getMtpStatus() : null;
-      setMtp(mtpStatus);
+      let mtpStatus: MtpStatus | null = null;
+      let mtpTargetChanged = false;
+      if (!hasCommand('mtp_status')) {
+        invalidateMtpObservation('unavailable');
+      } else {
+        try {
+          mtpStatus = normalizeMtpObservation(await getMtpStatus(true));
+          if (!mtpStatus) {
+            invalidateMtpObservation('disconnected');
+          } else {
+            mtpTargetChanged = mtpTargetRef.current !== mtpStatus.targetId;
+            if (mtpTargetChanged) {
+              setMtpObjects([]);
+              setStorageIndex(0);
+              setMtpPath((current) => current.length ? [] : current);
+            }
+            mtpTargetRef.current = mtpStatus.targetId;
+            setMtp(mtpStatus);
+            setMtpObservation('connected');
+          }
+        } catch (error) {
+          mtpStatus = null;
+          invalidateMtpObservation('failed', error instanceof Error ? error.message : String(error));
+        }
+      }
+      mtpCompleted = true;
 
       const matrix = hasCommand('workflow_capabilities') ? await getWorkflowCapabilities() : null;
       setCapabilities(matrix);
@@ -489,29 +601,32 @@ export default function App() {
       }
       if (hasCommand('workflow_job_list')) await refreshJobs();
 
-      if (mtpStatus?.storages.length) {
-        const safeIndex = Math.min(storageIndex, mtpStatus.storages.length - 1);
-        setStorageIndex(safeIndex);
-        if (hasCommand('mtp_list_directory')) {
-          try {
-            setMtpObjects(await listMtpDirectory(safeIndex, mtpPath, mtpStatus.targetId));
-          } catch {
-            setMtpPath([]);
-            setMtpObjects(await listMtpDirectory(safeIndex, [], mtpStatus.targetId));
-          }
-        } else {
-          setMtpObjects([]);
-        }
+      if (mtpStatus?.storages.length && hasCommand('mtp_list_directory')) {
+        const resetFolder = mtpTargetChanged || storageIndex >= mtpStatus.storages.length;
+        await readMtpFolder(resetFolder ? 0 : storageIndex, resetFolder ? [] : mtpPath, mtpStatus.targetId);
       } else {
         setMtpObjects([]);
-        setMtpPath((current) => (current.length === 0 ? current : []));
+        setMtpFolderState('unavailable');
+        setMtpPath((current) => current.length ? [] : current);
       }
     } catch (error) {
+      if (!usbCompleted) {
+        setUsbDevices([]);
+        setUsbScanState('failed');
+      }
+      if (!mtpCompleted) {
+        invalidateMtpObservation('failed', 'MTP was not observed because the transport refresh failed.');
+      } else {
+        setMtpObjects([]);
+        setMtpFolderState('failed');
+        setMtpFolderError('Folder listing was not completed because the transport refresh failed.');
+      }
       setNativeError(error instanceof Error ? error.message : String(error));
     } finally {
+      refreshInFlight.current = false;
       setRefreshing(false);
     }
-  }, [storageIndex, mtpPath, transferBusy, adbSelectedSerial, selectedRecoveryUid, refreshJobs, hasCommand, nativeRuntime, registeredCommands]);
+  }, [storageIndex, mtpPath, transferBusy, adbSelectedSerial, selectedRecoveryUid, refreshJobs, hasCommand, nativeRuntime, registeredCommands, invalidateMtpObservation, readMtpFolder]);
 
   const retryJob = async (id: string) => {
     if (!hasCommand('workflow_job_retry') || transferBusy) return;
@@ -585,62 +700,71 @@ export default function App() {
   };
 
   const openStorage = async (index: number) => {
-    if (!mtp || transferBusy) return;
-    setStorageIndex(index);
-    setMtpPath([]);
-    setNativeError(null);
+    if (!mtp || mtpObservation !== 'connected' || !hasCommand('mtp_list_directory') ||
+        transferBusy || refreshInFlight.current || mtpActionInFlight.current ||
+        index < 0 || index >= mtp.storages.length) return;
+    mtpActionInFlight.current = true;
+    setTransferBusy(true);
     try {
-      setMtpObjects(await listMtpDirectory(index, [], mtp.targetId));
-    } catch (error) {
-      setMtpObjects([]);
-      setNativeError(error instanceof Error ? error.message : String(error));
+      await readMtpFolder(index, [], mtp.targetId);
+    } finally {
+      mtpActionInFlight.current = false;
+      setTransferBusy(false);
     }
   };
 
   const openMtpFolder = async (path: string[]) => {
-    if (!mtp || transferBusy) return;
-    setNativeError(null);
+    if (!mtp || mtpObservation !== 'connected' || !hasCommand('mtp_list_directory') ||
+        transferBusy || refreshInFlight.current || mtpActionInFlight.current ||
+        storageIndex >= mtp.storages.length) return;
+    mtpActionInFlight.current = true;
+    setTransferBusy(true);
     try {
-      setMtpObjects(await listMtpDirectory(storageIndex, path, mtp.targetId));
-      setMtpPath(path);
-    } catch (error) {
-      setNativeError(error instanceof Error ? error.message : String(error));
+      await readMtpFolder(storageIndex, path, mtp.targetId);
+    } finally {
+      mtpActionInFlight.current = false;
+      setTransferBusy(false);
     }
   };
 
   const uploadFile = async () => {
-    if (!hasCommand('mtp_upload_path') || !mtp || transferBusy) return;
-    const source = await chooseUploadSource();
-    if (!source) return;
-
+    if (!hasCommand('mtp_upload_path') || !mtp || mtpObservation !== 'connected' ||
+        mtpFolderState !== 'ready' || transferBusy || refreshInFlight.current || mtpActionInFlight.current) return;
+    mtpActionInFlight.current = true;
     setTransferBusy(true);
     setNativeError(null);
-    setLastTransfer(null);
     try {
+      const source = await chooseUploadSource();
+      if (!source) return;
+      setLastTransfer(null);
       const result = await uploadMtpPath(storageIndex, mtpPath, source, mtp.targetId);
       setLastTransfer(result);
-      setMtpObjects(await listMtpDirectory(storageIndex, mtpPath, mtp.targetId));
+      await readMtpFolder(storageIndex, mtpPath, mtp.targetId);
     } catch (error) {
       setNativeError(error instanceof Error ? error.message : String(error));
     } finally {
+      mtpActionInFlight.current = false;
       setTransferBusy(false);
     }
   };
 
   const downloadFile = async (object: MtpBrowserObject) => {
-    if (!hasCommand('mtp_download_path') || !mtp || object.isFolder || transferBusy) return;
-    const destination = await chooseDownloadDestination(object.filename || 'android-file');
-    if (!destination) return;
-
+    if (!hasCommand('mtp_download_path') || !mtp || mtpObservation !== 'connected' ||
+        mtpFolderState !== 'ready' || object.isFolder || transferBusy ||
+        refreshInFlight.current || mtpActionInFlight.current) return;
+    mtpActionInFlight.current = true;
     setTransferBusy(true);
     setNativeError(null);
-    setLastTransfer(null);
     try {
+      const destination = await chooseDownloadDestination(object.filename || 'android-file');
+      if (!destination) return;
+      setLastTransfer(null);
       const result = await downloadMtpPath(storageIndex, object.path, destination, mtp.targetId);
       setLastTransfer(result);
     } catch (error) {
       setNativeError(error instanceof Error ? error.message : String(error));
     } finally {
+      mtpActionInFlight.current = false;
       setTransferBusy(false);
     }
   };
@@ -887,13 +1011,21 @@ export default function App() {
     }
   };
 
+  // Keep a single polling lifecycle for the current capability manifest.
+  // Folder selection and busy-state transitions update the callback, not the timer.
+  const latestRefresh = useRef(refresh);
   useEffect(() => {
-    void refresh();
+    latestRefresh.current = refresh;
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!nativeRuntime || registeredCommands === null) return;
+    void latestRefresh.current();
     const id = window.setInterval(() => {
-      if (!transferBusy) void refresh();
+      void latestRefresh.current();
     }, 5000);
     return () => window.clearInterval(id);
-  }, [refresh, transferBusy]);
+  }, [nativeRuntime, registeredCommands]);
 
 
   const autoPrepareRecoveryForCandidate = async (candidate: RecoveryCandidate) => {
@@ -1123,7 +1255,7 @@ export default function App() {
 
 
   return (
-    <div className="flex h-screen flex-col bg-slate-950 text-slate-200">
+    <div className="bw-workspace flex h-screen flex-col bg-slate-950 text-slate-200">
       <header className="flex shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-5 py-3">
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-white">BobFWTools</h1>
@@ -1135,32 +1267,52 @@ export default function App() {
           <span className={`text-xs ${nativeRuntime ? 'text-emerald-400' : 'text-amber-300'}`}>
             {nativeRuntime ? 'Native desktop core' : 'Browser preview'}
           </span>
-          <span className={`text-xs ${handshake?.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}>
-            {handshake?.status === 'ready' ? `Handshake · ${handshake.correlation_id}` : 'Handshake pending'}
+          <span className={`text-xs ${manifestError === null && handshake?.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}>
+            {manifestError !== null ? 'Capability discovery failed' : handshake?.status === 'ready' ? `Handshake · ${handshake.correlation_id}` : nativeRuntime ? 'Handshake pending' : 'Native runtime unavailable'}
           </span>
           {transferBusy && <span className="text-xs text-cyan-300">Transfer running…</span>}
           <button
             type="button"
-            onClick={() => void refresh()}
-            disabled={refreshing || transferBusy}
+            onClick={() => {
+              if (manifestError !== null) {
+                setManifestError(null);
+                setManifestAttempt((attempt) => attempt + 1);
+              } else {
+                void refresh();
+              }
+            }}
+            disabled={!nativeRuntime || refreshing || transferBusy || (registeredCommands === null && manifestError === null)}
             className="rounded bg-orange-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 hover:bg-orange-500"
           >
-            {refreshing ? 'Scanning…' : 'Scan now'}
+            {refreshing ? 'Scanning…' : manifestError !== null ? 'Retry capability discovery' : nativeRuntime && registeredCommands === null ? 'Discovering capabilities…' : 'Scan now'}
           </button>
         </div>
       </header>
 
       <div className="flex min-h-0 flex-1">
-        <aside className="w-80 shrink-0 overflow-y-auto border-r border-slate-800 bg-slate-900/80 p-4">
+        <aside className="bw-navigation shrink-0 overflow-y-auto border-r border-slate-800 bg-slate-900/80 p-4">
+          <nav aria-label="Workspace navigation" className="bw-nav">
+            <div className="bw-nav-title">BOBFWTOOLS WORKSPACE</div>
+            <a href="#diagnostics">Connection Matrix & Doctor</a>
+            <a href="#samsung-status">Samsung connection status</a>
+            <a href="#repair-center">Repair Command Center</a>
+            <a href="#recovery-evidence">Recovery & evidence</a>
+            <a href="#package-manager">ADB App Manager</a>
+            <a href="#media-transfer">Media & file transfer</a>
+            <a href="#audit-jobs">Audit jobs & receipts</a>
+            <a href="#capability-matrix">Capability matrix</a>
+            <a href="#authorized-workflows">Authorized workflows</a>
+          </nav>
+          <div className="bw-nav-divider" aria-hidden="true" />
           <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
             Physical USB
           </h2>
 
-          {usbDevices.length === 0 ? (
-            <div className="rounded border border-slate-800 bg-slate-950/60 p-3 text-sm text-slate-500">
-              No USB device observed. Connect the phone directly or through a data-capable USB hub.
-            </div>
-          ) : (
+          <div role="status" className="mb-2 rounded border border-slate-800 bg-slate-950/60 p-3 text-sm text-slate-500">
+            {usbStatus.message}
+          </div>
+          {manifestError !== null && <div role="alert" className="mb-2 text-xs text-red-300">{manifestError}</div>}
+          {usbStatus.showDevices && (
             <ul className="space-y-2">
               {usbDevices.map((device) => (
                 <li key={device.deviceUid} className="rounded border border-slate-700 bg-slate-950/60 p-3">
@@ -1180,6 +1332,8 @@ export default function App() {
         </aside>
 
         <main className="min-w-0 flex-1 overflow-y-auto p-5">
+          {!nativeRuntime && <div role="status" className="mb-4 rounded-lg border border-cyan-700 bg-cyan-950/10 p-3 text-sm text-cyan-300">Browser preview: native hardware operations require the installed desktop application. No device scan or repair is performed here.</div>}
+          <fieldset disabled={!nativeRuntime} className="min-w-0 border-0 p-0 m-0">
           {nativeError && (
             <div className="mb-4 rounded border border-red-900 bg-red-950/30 p-3 text-sm text-red-200">
               {nativeError}
@@ -1456,7 +1610,7 @@ export default function App() {
             </div>
           )}
 
-          <div className="mb-4">
+          <div id="samsung-status" tabIndex={-1} className="mb-4">
             <SamsungDownloadStatus receipt={usbDevices.some(device => device.vendorId === 0x04e8 && device.productName === 'Gadget Serial') ? {
               schema: 'bobfwtools.samsung.detect.v1',
               transport: 'Samsung USB Gadget Serial',
@@ -1469,7 +1623,8 @@ export default function App() {
               exitCode: 0
             } : null} />
           </div>
-          <RepairCommandCenter />
+          <div id="repair-center" tabIndex={-1}><RepairCommandCenter /></div>
+          <div id="recovery-evidence" tabIndex={-1}>
           <OperatorTimeline />
           <AuditLedger />
           <RecoverySafetyTools />
@@ -1483,7 +1638,8 @@ export default function App() {
             readinessCertificatePath={recoveryCertificateReview?.safeToReview ? recoveryCertificatePath : null}
           />
 
-          <section className="mb-4 rounded-lg border border-cyan-900/70 bg-cyan-950/10 p-5">
+          </div>
+          <section id="diagnostics" tabIndex={-1} className="mb-4 rounded-lg border border-cyan-900/70 bg-cyan-950/10 p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold text-white">2. Check this phone and show its safe options</h2>
@@ -1760,6 +1916,7 @@ export default function App() {
           <FeatureGate
             requiredCommand="bootforge_recovery_scan"
             registeredCommands={registeredCommands}
+            manifestFailed={manifestError !== null}
             fallbackMessage="Recovery planning is unavailable in this build. Detection and read-only diagnostics remain available."
           >
           <section id="safe-repair-workflows" className="mb-4 rounded-lg border border-orange-900/60 bg-orange-950/10 p-5">
@@ -2262,7 +2419,7 @@ export default function App() {
           </section>
           </FeatureGate>
 
-          <section className="mb-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
+          <section id="package-manager" tabIndex={-1} className="mb-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-white">ADB App Manager</h2>
@@ -2336,7 +2493,7 @@ export default function App() {
             )}
           </section>
 
-          <section className="mb-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
+          <section id="audit-jobs" tabIndex={-1} className="mb-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-white">Recent one-click jobs</h2>
@@ -2400,7 +2557,7 @@ export default function App() {
             </div>
           </section>
 
-          <section className="rounded-lg border border-slate-800 bg-slate-900/60 p-5">
+          <section id="media-transfer" tabIndex={-1} className="rounded-lg border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <h2 className="text-base font-semibold text-white">Media Transfer Protocol</h2>
@@ -2410,19 +2567,20 @@ export default function App() {
                 </p>
               </div>
               <span className={`rounded px-2 py-1 text-xs font-medium ${
-                mtp ? 'bg-emerald-950 text-emerald-300' : 'bg-slate-800 text-slate-400'
+                mtpObservation === 'connected' ? 'bg-emerald-950 text-emerald-300' : 'bg-slate-800 text-slate-400'
               }`}>
-                {mtp ? 'MTP connected' : 'No MTP session'}
+                {describeMtpObservation(mtpObservation)}
               </span>
             </div>
 
-            {!mtp ? (
+            {mtpProbeError && <p role="alert" className="mt-3 text-sm text-red-300">{mtpProbeError}</p>}
+            {!mtp || (mtpObservation !== 'connected' && mtpObservation !== 'scanning') ? (
               <div className="mt-5 rounded border border-slate-800 bg-slate-950/60 p-4 text-sm text-slate-400">
-                BobFWTools sees MTP independently from ADB. If the phone is physically visible at left but no
-                MTP session appears, unlock the phone and switch its USB preference to File transfer.
+                File actions require a completed observation of an active MTP target. If your phone is connected, check its USB file-transfer setting and retry the scan.
               </div>
             ) : (
               <>
+                {mtpObservation === 'scanning' && <p role="status" className="mt-3 text-xs text-slate-500">Showing the last observed target while checking the connection. File actions are locked until the refresh completes.</p>}
                 <div className="mt-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                   <div className="rounded border border-slate-800 bg-slate-950/60 p-3">
                     <div className="text-[11px] uppercase text-slate-600">Manufacturer</div>
@@ -2450,7 +2608,7 @@ export default function App() {
                         type="button"
                         key={`${storage.description}-${index}`}
                         onClick={() => void openStorage(index)}
-                        disabled={transferBusy}
+                        disabled={transferBusy || refreshing || !hasCommand('mtp_list_directory')}
                         className={`rounded border px-3 py-2 text-left text-sm disabled:opacity-50 ${
                           index === storageIndex
                             ? 'border-orange-500 bg-orange-950/20'
@@ -2471,7 +2629,7 @@ export default function App() {
                       <div className="mt-1 flex flex-wrap items-center gap-1 text-xs">
                         <button
                           type="button"
-                          disabled={transferBusy}
+                          disabled={transferBusy || refreshing || !hasCommand('mtp_list_directory')}
                           onClick={() => void openMtpFolder([])}
                           className="rounded px-1.5 py-0.5 text-cyan-300 hover:bg-slate-800 disabled:opacity-50"
                         >
@@ -2482,7 +2640,7 @@ export default function App() {
                             <span className="text-slate-600">/</span>
                             <button
                               type="button"
-                              disabled={transferBusy}
+                              disabled={transferBusy || refreshing || !hasCommand('mtp_list_directory')}
                               onClick={() => void openMtpFolder(mtpPath.slice(0, index + 1))}
                               className="rounded px-1.5 py-0.5 text-cyan-300 hover:bg-slate-800 disabled:opacity-50"
                             >
@@ -2495,7 +2653,7 @@ export default function App() {
                     <button
                       type="button"
                       onClick={() => void uploadFile()}
-                      disabled={transferBusy || !hasCommand('mtp_upload_path')}
+                      disabled={transferBusy || refreshing || mtpFolderState !== 'ready' || !hasCommand('mtp_upload_path')}
                       className="rounded bg-cyan-700 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 hover:bg-cyan-600"
                     >
                       Upload Mac file here
@@ -2508,12 +2666,16 @@ export default function App() {
                     <h3 className="text-xs font-semibold uppercase tracking-wide text-slate-500">
                       Folder contents
                     </h3>
-                    <span className="text-xs text-slate-600">{mtpObjects.length} objects</span>
+                    <span className="text-xs text-slate-600">{mtpFolderState === 'ready' ? `${mtpObjects.length} objects` : 'Listing not verified'}</span>
                   </div>
                   <div className="mt-2 overflow-hidden rounded border border-slate-800">
-                    {mtpObjects.length === 0 ? (
+                    {mtpFolderState !== 'ready' ? (
+                      <div role="status" className="bg-slate-950/60 p-4 text-sm text-slate-500">
+                        {mtpFolderState === 'loading' ? 'Reading folder contents…' : mtpFolderState === 'failed' ? 'Folder contents unverified: ' + (mtpFolderError || 'Listing failed.') : 'Folder listing unavailable.'}
+                      </div>
+                    ) : mtpObjects.length === 0 ? (
                       <div className="bg-slate-950/60 p-4 text-sm text-slate-500">
-                        This folder is empty or returned no visible objects.
+                        No visible objects in the last completed folder listing.
                       </div>
                     ) : (
                       <ul className="divide-y divide-slate-800 bg-slate-950/60">
@@ -2531,7 +2693,7 @@ export default function App() {
                             {object.isFolder ? (
                               <button
                                 type="button"
-                                disabled={transferBusy}
+                                disabled={transferBusy || refreshing || !hasCommand('mtp_list_directory')}
                                 onClick={() => void openMtpFolder(object.path)}
                                 className="rounded border border-slate-700 px-2 py-1 text-xs text-cyan-300 disabled:opacity-50 hover:bg-slate-800"
                               >
@@ -2540,7 +2702,7 @@ export default function App() {
                             ) : (
                               <button
                                 type="button"
-                                disabled={transferBusy || !hasCommand('mtp_download_path')}
+                                disabled={transferBusy || refreshing || mtpFolderState !== 'ready' || !hasCommand('mtp_download_path')}
                                 onClick={() => void downloadFile(object)}
                                 className="rounded border border-slate-700 px-2 py-1 text-xs text-slate-300 disabled:opacity-50 hover:bg-slate-800"
                               >
@@ -2570,7 +2732,7 @@ export default function App() {
             )}
           </section>
 
-          <section className="mt-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
+          <section id="capability-matrix" tabIndex={-1} className="mt-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-white">Live workflow capability matrix</h2>
@@ -2611,7 +2773,7 @@ export default function App() {
             </div>
           </section>
 
-          <section className="mt-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
+          <section id="authorized-workflows" tabIndex={-1} className="mt-4 rounded-lg border border-slate-800 bg-slate-900/60 p-5">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h2 className="text-sm font-semibold text-white">Authorized ADB workflows</h2>
@@ -2769,6 +2931,7 @@ export default function App() {
               remain unavailable instead of returning simulated success.
             </p>
           </section>
+          </fieldset>
         </main>
       </div>
     </div>
