@@ -941,7 +941,7 @@ describe('One-click hardware flow readiness orchestrator', () => {
     expect(desktop).toContain('bundle.planningReady && Boolean(bundle.packageFingerprint)');
     expect(desktop).toContain('Authorized programmer/service-loader evidence and designated-device physical qualification remain required before writes');
 
-    expect(ui).toContain('Run full safe hardware audit');
+    expect(ui).toContain('Run readiness check');
     expect(ui).toContain('DIAGNOSTICS READY');
     expect(ui).toContain('Hardware write approval gates');
     expect(ui).toContain('REQUIRED FOR WRITE LANES');
