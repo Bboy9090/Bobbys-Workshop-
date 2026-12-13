@@ -154,6 +154,76 @@ impl ObservationRegistry {
             }
         }
     }
+
+    /// Synchronize verified ADB transport states (`adb:<serial>`) into the shared registry.
+    pub fn sync_adb_states(&mut self, observations: &[(String, AdbState)]) {
+        let active_keys: Vec<(String, AdbState)> = observations
+            .iter()
+            .map(|(serial, state)| (format!("adb:{serial}"), *state))
+            .collect();
+
+        let missing: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|(uid, obs)| {
+                uid.starts_with("adb:")
+                    && obs.usb_present
+                    && !active_keys.iter().any(|(k, _)| k == *uid)
+            })
+            .map(|(uid, _)| uid.clone())
+            .collect();
+
+        for uid in missing {
+            self.observe_usb(&uid, false);
+        }
+
+        for (key, adb_state) in active_keys {
+            let current_matches = self
+                .entries
+                .get(&key)
+                .map_or(false, |obs| obs.usb_present && obs.adb == Some(adb_state));
+            if !current_matches {
+                let mut next = self.observe_usb(&key, true);
+                next.adb = Some(adb_state);
+                let _ = self.commit_probe(next);
+            }
+        }
+    }
+
+    /// Synchronize verified Fastboot transport serials (`fastboot:<serial>`) into the shared registry.
+    pub fn sync_fastboot_states(&mut self, serials: &[String]) {
+        let active_keys: Vec<String> = serials
+            .iter()
+            .map(|serial| format!("fastboot:{serial}"))
+            .collect();
+
+        let missing: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|(uid, obs)| {
+                uid.starts_with("fastboot:")
+                    && obs.usb_present
+                    && !active_keys.iter().any(|k| k == *uid)
+            })
+            .map(|(uid, _)| uid.clone())
+            .collect();
+
+        for uid in missing {
+            self.observe_usb(&uid, false);
+        }
+
+        for key in active_keys {
+            let current_matches = self
+                .entries
+                .get(&key)
+                .map_or(false, |obs| obs.usb_present && obs.fastboot_verified);
+            if !current_matches {
+                let mut next = self.observe_usb(&key, true);
+                next.fastboot_verified = true;
+                let _ = self.commit_probe(next);
+            }
+        }
+    }
 }
 
 static SHARED_REGISTRY: OnceLock<Mutex<ObservationRegistry>> = OnceLock::new();
@@ -264,5 +334,33 @@ mod registry_integration_tests {
         assert_eq!(registry.state("uid-a"), Some(PrimaryState::Detached));
         assert!(registry.validate_epoch("uid-a", dev_a.generation).is_err());
         assert_eq!(registry.state("uid-b"), Some(PrimaryState::UsbOnly));
+    }
+
+    #[test]
+    fn sync_adb_and_fastboot_states_track_authorization_and_detachment() {
+        let mut registry = ObservationRegistry::default();
+        registry.sync_adb_states(&[
+            ("SER1".to_string(), AdbState::Unauthorized),
+            ("SER2".to_string(), AdbState::Authorized),
+        ]);
+        assert_eq!(registry.state("adb:SER1"), Some(PrimaryState::AdbUnauthorized));
+        assert_eq!(registry.state("adb:SER2"), Some(PrimaryState::AdbAuthorized));
+
+        // Authorization upgrade on SER1 advances epoch and transitions state
+        let ser1_prev_gen = registry.snapshot("adb:SER1").unwrap().generation;
+        registry.sync_adb_states(&[
+            ("SER1".to_string(), AdbState::Authorized),
+            ("SER2".to_string(), AdbState::Authorized),
+        ]);
+        assert_eq!(registry.state("adb:SER1"), Some(PrimaryState::AdbAuthorized));
+        assert!(registry.validate_epoch("adb:SER1", ser1_prev_gen).is_err());
+
+        // Fastboot sync
+        registry.sync_fastboot_states(&["FB1".to_string()]);
+        assert_eq!(registry.state("fastboot:FB1"), Some(PrimaryState::Fastboot));
+
+        // Detach fastboot
+        registry.sync_fastboot_states(&[]);
+        assert_eq!(registry.state("fastboot:FB1"), Some(PrimaryState::Detached));
     }
 }
