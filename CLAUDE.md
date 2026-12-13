@@ -1,0 +1,16 @@
+# Mandatory agent instructions — ZIES v1.0
+Read `AGENTS.md`, `INTEGRITY_POLICY.md`, and `ZERO_ILLUSION_STANDARD.md` before work. Apply them to planning, coding, tests, reviews, deployments and reporting. Preserve existing repository instructions; resolve conflicts explicitly. These are owner-level project rules, not permission to override safety or authorization.
+
+1. Establish current branch, HEAD, dirty worktree, existing instructions, open PRs and relevant history. Do not duplicate or overwrite completed work. Preserve approved architecture, canon and artwork.
+2. Inventory actual execution paths and claims. Find unnamed integrity failures as well as mock data, hardcoded success, fake progress, no-ops, stale/contaminated data, invalid formulas, misleading AI output, swallowed errors and hidden fallbacks. Preserve real test fixtures and disclosed simulations.
+3. Implement real operations and verify observable postconditions. Use independent known answers, meaningful assertions, negative controls and actual integration/runtime tests. Never weaken a test or gate to hide a defect. No success from HTTP status, compilation, screenshots, or agent agreement alone.
+4. Record evidence for the exact source revision and artifact: commands, exit codes, counts including skips, environment, redacted logs, independent observations, remaining limitations. Distinguish automated, emulator, sandbox, hardware and production evidence. Missing evidence means unverified or blocked.
+5. No fabricated progress, source access, results, citations, certainty, diagnoses, deployment or release claims. Distinguish estimates, interpretations and verified facts. Truthful failure outranks fake success.
+6. Use authorized resources only; protect secrets and private data. Do not force-push, merge, publish, spend money or perform irreversible actions without authorization. Work on reviewable branches; keep rollback possible.
+7. Maintain `REALITY_AUDIT.md`, `docs/agents/HANDOFF_TEMPLATE.md` checkpoints (`node scripts/agents/validate-checkpoint.cjs`), and run `python3 scripts/zies_gate.py` (+ `--self-test-negative`). Stop affected release claims for unresolved mandatory gate failures. Report what changed, what actually ran, evidence, failures, exclusions and the next blocker. Do not claim compliance merely because this file exists.
+
+## Repository-specific qualification focus (`Bobbys-Workshop-` / BobFWTools Studio)
+- Preserve the approved BobFWTools white workspace (PR #366) and fail-closed audit-record integrity (PR #367), as well as the Store vs. Direct-Distribution capability boundary (`store-diagnostics/`).
+- Enforce one authoritative device session model (`libs/bootforgeusb` + `src-tauri/src/detection_state.rs`) without fabricated device identifiers, stale telemetry, or silent cross-device retargeting.
+- Verify changes with `npm run bobfw:check`, `cargo test --manifest-path libs/bootforgeusb/Cargo.toml`, `cargo test --manifest-path src-tauri/Cargo.toml`, `npx vitest run`, and `python3 scripts/zies_gate.py`.
+- Distinguish automated host tests from physical iOS/Android/USB hardware qualification; never claim physical device qualification without actual attached hardware evidence.
