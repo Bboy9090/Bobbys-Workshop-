@@ -643,6 +643,29 @@ async fn bootforgeusb_scan() -> Result<Vec<bootforgeusb::model::DeviceRecord>, S
 }
 
 #[tauri::command]
+fn device_session_snapshots(device_uid: Option<String>) -> Result<Vec<detection_state::DeviceSessionSnapshot>, String> {
+    let guard = detection_state::shared_registry()
+        .lock()
+        .map_err(|_| "Device session authority lock poisoned.".to_string())?;
+    if let Some(uid) = device_uid {
+        Ok(guard.snapshot(&uid).into_iter().collect())
+    } else {
+        Ok(guard.all_snapshots())
+    }
+}
+
+#[tauri::command]
+fn validate_device_session_epoch(
+    device_uid: String,
+    expected_generation: u64,
+) -> Result<detection_state::DeviceSessionSnapshot, String> {
+    let guard = detection_state::shared_registry()
+        .lock()
+        .map_err(|_| "Device session authority lock poisoned.".to_string())?;
+    guard.validate_epoch(&device_uid, expected_generation)
+}
+
+#[tauri::command]
 fn workflow_policy_catalog() -> Vec<bootforgeusb::workflow_catalog::WorkflowPolicy> {
     bootforgeusb::workflow_catalog::workflow_catalog()
 }
@@ -5465,7 +5488,6 @@ fn start_device_monitor_once(app_handle: &AppHandle, state: tauri::State<'_, App
     let app = app_handle.clone();
     std::thread::spawn(move || {
         let mut seen: HashMap<String, bootforgeusb::model::DeviceRecord> = HashMap::new();
-        let mut observation_registry = detection_state::ObservationRegistry::default();
 
         loop {
             let mut current: HashMap<String, bootforgeusb::model::DeviceRecord> = HashMap::new();
@@ -5478,7 +5500,12 @@ fn start_device_monitor_once(app_handle: &AppHandle, state: tauri::State<'_, App
 
             for (uid, device) in current.iter() {
                 if !seen.contains_key(uid) {
-                    observation_registry.observe_usb(uid, true);
+                    if let Ok(mut reg) = detection_state::shared_registry().lock() {
+                        let obs = reg.observe_usb(uid, true);
+                        let reconciled = reg.reconcile_observation(obs);
+                        let _ = reg.commit_probe(reconciled);
+                        let _ = reg.state(uid);
+                    }
                     let display_name = device
                         .product_name
                         .clone()
@@ -5514,7 +5541,9 @@ fn start_device_monitor_once(app_handle: &AppHandle, state: tauri::State<'_, App
 
             for (uid, device) in seen.iter() {
                 if !current.contains_key(uid) {
-                    observation_registry.observe_usb(uid, false);
+                    if let Ok(mut reg) = detection_state::shared_registry().lock() {
+                        reg.observe_usb(uid, false);
+                    }
                     let display_name = device
                         .product_name
                         .clone()
@@ -6462,6 +6491,8 @@ fn main() {
             get_backend_status,
             get_app_version,
             bootforgeusb_scan,
+            device_session_snapshots,
+            validate_device_session_epoch,
             workflow_policy_catalog,
             calibration_partition_allowlist,
             edl_9008_devices,

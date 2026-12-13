@@ -1,6 +1,7 @@
 //! Read-only device observation reconciliation. Production callers must supply actual probe evidence.
 //! This module never infers authorization or bootloader readiness from a USB VID/PID.
 use serde::{Deserialize, Serialize};
+use std::sync::{Mutex, OnceLock};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -22,6 +23,19 @@ pub struct DeviceObservation {
 #[serde(rename_all = "snake_case")]
 pub enum PrimaryState { Detached, UsbOnly, Mtp, AdbAuthorized, AdbUnauthorized, AdbOffline, Fastboot }
 
+/// Authoritative serializable snapshot of a single bound device session.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceSessionSnapshot {
+    pub physical_uid: String,
+    pub generation: u64,
+    pub usb_present: bool,
+    pub primary_state: PrimaryState,
+    pub adb: Option<AdbState>,
+    pub mtp_verified: bool,
+    pub fastboot_verified: bool,
+}
+
 impl DeviceObservation {
     pub fn primary_state(&self) -> PrimaryState {
         if !self.usb_present { return PrimaryState::Detached; }
@@ -32,6 +46,18 @@ impl DeviceObservation {
             Some(AdbState::Offline) => PrimaryState::AdbOffline,
             None if self.mtp_verified => PrimaryState::Mtp,
             None => PrimaryState::UsbOnly,
+        }
+    }
+
+    pub fn to_snapshot(&self) -> DeviceSessionSnapshot {
+        DeviceSessionSnapshot {
+            physical_uid: self.physical_uid.clone(),
+            generation: self.generation,
+            usb_present: self.usb_present,
+            primary_state: self.primary_state(),
+            adb: self.adb,
+            mtp_verified: self.mtp_verified,
+            fastboot_verified: self.fastboot_verified,
         }
     }
 }
@@ -69,9 +95,49 @@ impl ObservationRegistry {
             _ => false,
         }
     }
+
+    pub fn reconcile_observation(&mut self, incoming: DeviceObservation) -> DeviceObservation {
+        let uid = incoming.physical_uid.clone();
+        let next = reconcile(self.entries.get(&uid).cloned(), incoming);
+        self.entries.insert(uid, next.clone());
+        next
+    }
     pub fn state(&self, uid: &str) -> Option<PrimaryState> {
         self.entries.get(uid).map(DeviceObservation::primary_state)
     }
+
+    pub fn snapshot(&self, uid: &str) -> Option<DeviceSessionSnapshot> {
+        self.entries.get(uid).map(DeviceObservation::to_snapshot)
+    }
+
+    pub fn all_snapshots(&self) -> Vec<DeviceSessionSnapshot> {
+        let mut out: Vec<DeviceSessionSnapshot> = self.entries.values().map(DeviceObservation::to_snapshot).collect();
+        out.sort_by(|a, b| a.physical_uid.cmp(&b.physical_uid));
+        out
+    }
+
+    pub fn validate_epoch(&self, uid: &str, expected_generation: u64) -> Result<DeviceSessionSnapshot, String> {
+        let obs = self
+            .entries
+            .get(uid)
+            .ok_or_else(|| format!("Unknown device session UID: {uid}"))?;
+        if !obs.usb_present || obs.primary_state() == PrimaryState::Detached {
+            return Err(format!("Device session {uid} is detached; reconnect and re-verify before execution."));
+        }
+        if obs.generation != expected_generation {
+            return Err(format!(
+                "Stale device session epoch for {uid}: expected generation {expected_generation}, current generation is {}.",
+                obs.generation
+            ));
+        }
+        Ok(obs.to_snapshot())
+    }
+}
+
+static SHARED_REGISTRY: OnceLock<Mutex<ObservationRegistry>> = OnceLock::new();
+
+pub fn shared_registry() -> &'static Mutex<ObservationRegistry> {
+    SHARED_REGISTRY.get_or_init(|| Mutex::new(ObservationRegistry::default()))
 }
 
 #[cfg(test)]
@@ -116,5 +182,45 @@ mod registry_integration_tests {
         let mut candidate = registry.observe_usb("port-2", true);
         candidate.usb_present = false;
         assert!(!registry.commit_probe(candidate));
+    }
+
+    #[test]
+    fn multi_device_sessions_are_strictly_isolated() {
+        let mut registry = ObservationRegistry::default();
+        let mut dev_a = registry.observe_usb("usb-port-a", true);
+        let mut dev_b = registry.observe_usb("usb-port-b", true);
+
+        dev_a.adb = Some(AdbState::Authorized);
+        dev_b.adb = Some(AdbState::Unauthorized);
+        dev_b.fastboot_verified = false;
+
+        assert!(registry.commit_probe(dev_a.clone()));
+        assert!(registry.commit_probe(dev_b.clone()));
+
+        assert_eq!(registry.state("usb-port-a"), Some(PrimaryState::AdbAuthorized));
+        assert_eq!(registry.state("usb-port-b"), Some(PrimaryState::AdbUnauthorized));
+
+        // Detaching A never disturbs B's session or generation
+        registry.observe_usb("usb-port-a", false);
+        assert_eq!(registry.state("usb-port-a"), Some(PrimaryState::Detached));
+        assert_eq!(registry.state("usb-port-b"), Some(PrimaryState::AdbUnauthorized));
+        assert!(registry.validate_epoch("usb-port-b", dev_b.generation).is_ok());
+    }
+
+    #[test]
+    fn validate_epoch_rejects_stale_and_detached_and_wrong_device() {
+        let mut registry = ObservationRegistry::default();
+        let epoch1 = registry.observe_usb("usb-port-x", true);
+        assert!(registry.validate_epoch("usb-port-x", epoch1.generation).is_ok());
+        assert!(registry.validate_epoch("usb-port-unknown", epoch1.generation).is_err());
+
+        // Disconnect and reconnect advances generation and invalidates epoch1
+        registry.observe_usb("usb-port-x", false);
+        assert!(registry.validate_epoch("usb-port-x", epoch1.generation).is_err());
+
+        let epoch2 = registry.observe_usb("usb-port-x", true);
+        assert!(epoch2.generation > epoch1.generation);
+        assert!(registry.validate_epoch("usb-port-x", epoch1.generation).is_err());
+        assert!(registry.validate_epoch("usb-port-x", epoch2.generation).is_ok());
     }
 }
