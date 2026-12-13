@@ -317,7 +317,22 @@ fn parse_adb_devices(stdout: &str) -> Vec<AdbDeviceRecord> {
 fn fresh_adb_scan() -> Result<Vec<AdbDeviceRecord>, String> {
     let output = require_success(run_adb(&["devices", "-l"])?, "adb devices")?;
     let stdout = String::from_utf8_lossy(&output.stdout);
-    Ok(parse_adb_devices(&stdout))
+    let devices = parse_adb_devices(&stdout);
+    if let Ok(mut reg) = crate::detection_state::shared_registry().lock() {
+        let observed: Vec<(String, crate::detection_state::AdbState)> = devices
+            .iter()
+            .map(|d| {
+                let state = match d.state.as_str() {
+                    "device" => crate::detection_state::AdbState::Authorized,
+                    "unauthorized" => crate::detection_state::AdbState::Unauthorized,
+                    _ => crate::detection_state::AdbState::Offline,
+                };
+                (d.serial.clone(), state)
+            })
+            .collect();
+        reg.sync_adb_states(&observed);
+    }
+    Ok(devices)
 }
 
 fn cached_adb_scan() -> Result<Vec<AdbDeviceRecord>, String> {

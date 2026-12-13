@@ -341,10 +341,15 @@ fn parse_vid_pid(values: &[String]) -> (Option<u16>, Option<u16>) {
 fn expected_family(vendor_id: Option<u16>, product_id: Option<u16>, text: &str) -> &'static str {
     let lower = text.to_ascii_lowercase();
     match (vendor_id, product_id) {
+        (Some(0x05ac), Some(0x1227)) => "apple-dfu",
+        (Some(0x05ac), Some(0x1281)) => "apple-recovery",
+        (Some(0x05ac), Some(0x12a8)) => "apple-mobile-device",
+        (Some(0x05ac), _) => "apple-usb",
         (Some(0x05c6), Some(0x9008)) => "qualcomm-qdloader-9008",
         (Some(0x0e8d), Some(0x0003 | 0x2000 | 0x2001)) => "mediatek-vcom-preloader",
         (Some(0x04e8), Some(0x6601)) => "samsung-download",
         (Some(0x04e8), Some(0x685d)) => "samsung-usb",
+        (Some(0x18d1), Some(0xd00d)) => "android-fastboot",
         (Some(0x18d1), _) => "google-android",
         (Some(0x04e8), _) => "samsung-android",
         (Some(0x05c6), _) if lower.contains("qualcomm") => "qualcomm-usb",
@@ -562,9 +567,55 @@ $items = Get-PnpDevice -PresentOnly | Where-Object {
 }
 
 #[cfg(not(target_os = "windows"))]
+fn map_usb_record_to_host_driver_binding(device: &bootforgeusb::model::DeviceRecord) -> DriverBindingRecord {
+    let friendly_name = device
+        .product_name
+        .clone()
+        .or_else(|| device.manufacturer.clone())
+        .unwrap_or_else(|| format!("USB {:04X}:{:04X}", device.vendor_id, device.product_id));
+    let family = expected_family(Some(device.vendor_id), Some(device.product_id), &friendly_name).to_string();
+    let host_service = if cfg!(target_os = "macos") {
+        "IOUSBHostDevice"
+    } else {
+        "usb"
+    };
+    let detail = if cfg!(target_os = "macos") {
+        format!(
+            "Observed via macOS IOKit/libusb user-space transport (mode: {}). Windows INF driver binding is not required on macOS.",
+            device.mode
+        )
+    } else {
+        format!(
+            "Observed via Linux sysfs/libusb transport (mode: {}). Verify udev rules if user-space transport open is denied.",
+            device.mode
+        )
+    };
+    DriverBindingRecord {
+        instance_id: device.device_uid.clone(),
+        friendly_name,
+        status: "OK".to_string(),
+        class_name: "USB".to_string(),
+        service: Some(host_service.to_string()),
+        driver_inf: None,
+        hardware_ids: vec![format!("USB\\VID_{:04X}&PID_{:04X}", device.vendor_id, device.product_id)],
+        vendor_id: Some(device.vendor_id),
+        product_id: Some(device.product_id),
+        expected_family: family,
+        physical_device_key: device.device_uid.clone(),
+        interface_id: None,
+        composite_sibling_count: 1,
+        claim_hardware_id_verified: false,
+        claim_match_scope: "host-usb-observation".to_string(),
+        binding_state: "host-usb-observed".to_string(),
+        detail,
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
 #[tauri::command]
 pub fn driver_binding_scan() -> Result<Vec<DriverBindingRecord>, String> {
-    Ok(Vec::new())
+    let devices = bootforgeusb::scan().map_err(|e| format!("USB driver observation scan failed: {e}"))?;
+    Ok(devices.iter().map(map_usb_record_to_host_driver_binding).collect())
 }
 
 #[cfg(target_os = "windows")]
@@ -1494,10 +1545,43 @@ mod tests {
 
     #[test]
     fn recognizes_common_service_families() {
+        assert_eq!(expected_family(Some(0x05ac), Some(0x1227), ""), "apple-dfu");
+        assert_eq!(expected_family(Some(0x05ac), Some(0x1281), ""), "apple-recovery");
+        assert_eq!(expected_family(Some(0x05ac), Some(0x12a8), ""), "apple-mobile-device");
+        assert_eq!(expected_family(Some(0x18d1), Some(0xd00d), ""), "android-fastboot");
         assert_eq!(expected_family(Some(0x05c6), Some(0x9008), ""), "qualcomm-qdloader-9008");
         assert_eq!(expected_family(Some(0x0e8d), Some(0x2000), ""), "mediatek-vcom-preloader");
         assert_eq!(expected_family(Some(0x04e8), Some(0x685d), ""), "samsung-usb");
         assert_eq!(expected_family(Some(0x04e8), Some(0x6601), ""), "samsung-download");
+    }
+
+    #[cfg(not(target_os = "windows"))]
+    #[test]
+    fn maps_usb_record_to_host_driver_binding_honestly() {
+        let record = bootforgeusb::model::DeviceRecord {
+            device_uid: "usb-1-2".to_string(),
+            vendor_id: 0x05ac,
+            product_id: 0x1227,
+            manufacturer: Some("Apple Inc.".to_string()),
+            product_name: Some("Apple Mobile Device (DFU Mode)".to_string()),
+            serial_number: None,
+            class: 0,
+            subclass: 0,
+            protocol: 0,
+            bus_number: 1,
+            device_address: 2,
+            speed: "High".to_string(),
+            platform_hint: "ios".to_string(),
+            mode: "dfu".to_string(),
+            transport: "usb".to_string(),
+            evidence_source: "bootforgeusb".to_string(),
+        };
+        let mapped = map_usb_record_to_host_driver_binding(&record);
+        assert_eq!(mapped.expected_family, "apple-dfu");
+        assert_eq!(mapped.binding_state, "host-usb-observed");
+        assert!(!mapped.claim_hardware_id_verified);
+        assert!(mapped.driver_inf.is_none());
+        assert_eq!(mapped.hardware_ids, vec!["USB\\VID_05AC&PID_1227"]);
     }
 
     #[test]

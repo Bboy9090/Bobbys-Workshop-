@@ -46,12 +46,16 @@ fn require_success(output: Output, action: &str) -> Result<Output, String> {
 
 fn fastboot_devices_internal() -> Result<Vec<String>, String> {
     let output = require_success(run_fastboot(&["devices"])?, "fastboot devices")?;
-    Ok(String::from_utf8_lossy(&output.stdout)
+    let serials: Vec<String> = String::from_utf8_lossy(&output.stdout)
         .lines()
         .filter_map(|line| line.split_whitespace().next())
         .filter(|serial| !serial.is_empty())
         .map(ToString::to_string)
-        .collect())
+        .collect();
+    if let Ok(mut reg) = crate::detection_state::shared_registry().lock() {
+        reg.sync_fastboot_states(&serials);
+    }
+    Ok(serials)
 }
 
 
