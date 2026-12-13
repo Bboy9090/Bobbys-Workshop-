@@ -594,6 +594,11 @@ async fn observed_usb_device_scan() -> Result<Vec<bootforgeusb::model::DeviceRec
     .map_err(|e| format!("USB observation worker failed: {e}"))??;
     drop(permit);
 
+    if let Ok(mut reg) = detection_state::shared_registry().lock() {
+        let uids: Vec<String> = devices.iter().map(|d| d.device_uid.clone()).collect();
+        reg.sync_usb_presence(&uids);
+    }
+
     if let Ok(mut cache) = USB_DEVICE_SCAN_CACHE.get_or_init(|| Mutex::new(None)).lock() {
         *cache = Some(UsbDeviceScanCacheEntry {
             observed_at: std::time::Instant::now(),
@@ -626,6 +631,11 @@ async fn observed_usb_transport_scan() -> Result<Vec<bootforgeusb::transport::Tr
     .await
     .map_err(|e| format!("USB transport observation worker failed: {e}"))??;
     drop(permit);
+
+    if let Ok(mut reg) = detection_state::shared_registry().lock() {
+        let uids: Vec<String> = devices.iter().map(|d| d.device_uid.clone()).collect();
+        reg.sync_usb_presence(&uids);
+    }
 
     if let Ok(mut cache) = USB_TRANSPORT_SCAN_CACHE.get_or_init(|| Mutex::new(None)).lock() {
         *cache = Some(UsbTransportScanCacheEntry {

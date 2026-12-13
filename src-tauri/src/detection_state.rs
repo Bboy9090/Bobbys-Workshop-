@@ -132,6 +132,28 @@ impl ObservationRegistry {
         }
         Ok(obs.to_snapshot())
     }
+
+    /// Synchronize USB attachment presence from an authoritative USB scan without
+    /// bumping generation or clearing verified transport flags on already-attached devices.
+    pub fn sync_usb_presence(&mut self, present_uids: &[String]) {
+        let detached_uids: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|(uid, obs)| obs.usb_present && !present_uids.iter().any(|p| p == *uid))
+            .map(|(uid, _)| uid.clone())
+            .collect();
+
+        for uid in detached_uids {
+            self.observe_usb(&uid, false);
+        }
+
+        for uid in present_uids {
+            let already_present = self.entries.get(uid).map_or(false, |obs| obs.usb_present);
+            if !already_present {
+                self.observe_usb(uid, true);
+            }
+        }
+    }
 }
 
 static SHARED_REGISTRY: OnceLock<Mutex<ObservationRegistry>> = OnceLock::new();
@@ -222,5 +244,25 @@ mod registry_integration_tests {
         assert!(epoch2.generation > epoch1.generation);
         assert!(registry.validate_epoch("usb-port-x", epoch1.generation).is_err());
         assert!(registry.validate_epoch("usb-port-x", epoch2.generation).is_ok());
+    }
+
+    #[test]
+    fn sync_usb_presence_preserves_existing_epoch_and_detaches_missing() {
+        let mut registry = ObservationRegistry::default();
+        let mut dev_a = registry.observe_usb("uid-a", true);
+        dev_a.adb = Some(AdbState::Authorized);
+        assert!(registry.commit_probe(dev_a.clone()));
+
+        // Rescan with uid-a still present + uid-b newly attached
+        registry.sync_usb_presence(&["uid-a".to_string(), "uid-b".to_string()]);
+        assert_eq!(registry.state("uid-a"), Some(PrimaryState::AdbAuthorized));
+        assert!(registry.validate_epoch("uid-a", dev_a.generation).is_ok());
+        assert_eq!(registry.state("uid-b"), Some(PrimaryState::UsbOnly));
+
+        // Rescan with uid-a removed
+        registry.sync_usb_presence(&["uid-b".to_string()]);
+        assert_eq!(registry.state("uid-a"), Some(PrimaryState::Detached));
+        assert!(registry.validate_epoch("uid-a", dev_a.generation).is_err());
+        assert_eq!(registry.state("uid-b"), Some(PrimaryState::UsbOnly));
     }
 }
