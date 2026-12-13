@@ -6277,6 +6277,8 @@ fn tauri_get_registered_commands() -> Vec<&'static str> {
         "get_backend_status",
         "get_app_version",
         "bootforgeusb_scan",
+        "device_session_snapshots",
+        "validate_device_session_epoch",
         "workflow_policy_catalog",
         "calibration_partition_allowlist",
         "edl_9008_devices",
