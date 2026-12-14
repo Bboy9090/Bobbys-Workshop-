@@ -5,6 +5,7 @@ SOURCE_APP="${1:-src-tauri/target/universal-apple-darwin/release/bundle/macos/Bo
 OUTPUT_APP="${2:-src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools-DeveloperID.app}"
 IDENTITY="${BOBFW_DEVELOPER_IDENTITY:-}"
 EXPECTED_TEAM_ID="${BOBFW_EXPECTED_TEAM_ID:-}"
+ENTITLEMENTS="${BOBFW_ENTITLEMENTS_PATH:-src-tauri/entitlements.developer-id.plist}"
 
 fail() {
   echo "BobFWTools Developer ID signing failed: $*" >&2
@@ -13,17 +14,30 @@ fail() {
 
 [[ -d "$SOURCE_APP" ]] || fail "source app not found: $SOURCE_APP"
 [[ -n "$IDENTITY" ]] || fail "BOBFW_DEVELOPER_IDENTITY is not set"
+[[ -f "$ENTITLEMENTS" ]] || fail "Developer ID entitlements not found: $ENTITLEMENTS"
+plutil -lint "$ENTITLEMENTS" >/dev/null
 security find-identity -v -p codesigning | grep -F "$IDENTITY" >/dev/null || fail "requested signing identity is not available"
 
 rm -rf "$OUTPUT_APP"
 ditto "$SOURCE_APP" "$OUTPUT_APP"
 
+# Sign nested Mach-O libraries, frameworks, and helper binaries inside-out before signing the outer bundle.
+find "$OUTPUT_APP/Contents" -type f \( -name "*.dylib" -o -name "*.so" -o -perm +111 \) ! -path "$OUTPUT_APP/Contents/MacOS/*" | while IFS= read -r item; do
+  if file -b "$item" | grep -q "Mach-O"; then
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$item"
+  fi
+done
+if [[ -d "$OUTPUT_APP/Contents/Frameworks" ]]; then
+  find "$OUTPUT_APP/Contents/Frameworks" -maxdepth 1 \( -name "*.framework" -o -name "*.app" \) | while IFS= read -r bundle; do
+    codesign --force --options runtime --timestamp --sign "$IDENTITY" "$bundle"
+  done
+fi
+
 codesign \
   --force \
-  --deep \
   --options runtime \
   --timestamp \
-  --entitlements src-tauri/entitlements.mac.plist \
+  --entitlements "$ENTITLEMENTS" \
   --sign "$IDENTITY" \
   "$OUTPUT_APP"
 

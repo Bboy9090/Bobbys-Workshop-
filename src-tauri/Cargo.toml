@@ -26,6 +26,7 @@ bytes = "1"
 futures = "0.3"
 sha2 = "0.10"
 hmac = "0.12"
+md-5 = "0.10"
 
 [features]
 default = ["custom-protocol"]

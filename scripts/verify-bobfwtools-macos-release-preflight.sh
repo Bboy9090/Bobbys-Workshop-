@@ -5,7 +5,8 @@ APP_PATH="${1:-src-tauri/target/universal-apple-darwin/release/bundle/macos/BobF
 EXPECTED_SOURCE_SHA="${2:-${GITHUB_SHA:-}}"
 BIN="$APP_PATH/Contents/MacOS/bobfwtools"
 PLIST="$APP_PATH/Contents/Info.plist"
-ENTITLEMENTS="src-tauri/entitlements.mac.plist"
+ENTITLEMENTS="${BOBFW_ENTITLEMENTS_PATH:-src-tauri/entitlements.mac.plist}"
+EXPECT_QUALIFIED="${BOBFW_EXPECT_QUALIFIED_FLASH:-0}"
 
 fail() {
   echo "BobFWTools macOS signed-release preflight failed: $*" >&2
@@ -37,12 +38,14 @@ PY
 ARCHS="$(lipo -archs "$BIN")"
 [[ " $ARCHS " == *" x86_64 "* && " $ARCHS " == *" arm64 "* ]]   || fail "release executable must contain both x86_64 and arm64"
 
-if strings "$BIN" | grep -Fq "bootforge_qualified_fastboot_devices"; then
-  fail "normal release unexpectedly contains the qualified destructive executor"
-fi
+if [[ "$EXPECT_QUALIFIED" != "1" ]]; then
+  if strings "$BIN" | grep -Fq "bootforge_qualified_fastboot_devices"; then
+    fail "normal release unexpectedly contains the qualified destructive executor"
+  fi
 
-if strings "$BIN" | grep -Fq "issue-qualified-flash-grant"; then
-  fail "normal release unexpectedly contains qualified-flash grant issuance"
+  if strings "$BIN" | grep -Fq "issue-qualified-flash-grant"; then
+    fail "normal release unexpectedly contains qualified-flash grant issuance"
+  fi
 fi
 
 # The normal non-qualified application does not claim an embedded source-SHA
@@ -56,5 +59,5 @@ fi
 echo "BobFWTools signed-release preflight: PASS"
 echo "bundle_id=com.bobbyblanco.bobfwtools"
 echo "architectures=$ARCHS"
-echo "qualified_destructive_feature=false"
+echo "qualified_destructive_feature=$([[ "$EXPECT_QUALIFIED" == "1" ]] && echo true || echo false)"
 echo "workflow_source_revision=${EXPECTED_SOURCE_SHA:-unavailable}"

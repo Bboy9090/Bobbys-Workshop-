@@ -33,14 +33,17 @@ if [[ "$SKIP_BUILD" != "1" ]]; then
   npm run build
   npm test
   npm run test:workflows
-  npm run tauri:build:macos:ci
+  npm run tauri:build:macos:qualified:ci
 fi
 APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools.app"
 SIGNED="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools-DeveloperID.app"
 OUT="${BOBFW_RELEASE_OUT:-$PWD/release-local/$LABEL}"
 mkdir -p "$OUT"
-bash scripts/verify-bobfwtools-macos-release-preflight.sh "$APP" "$(git rev-parse HEAD)"
+BOBFW_ENTITLEMENTS_PATH="src-tauri/entitlements.developer-id.plist" \
+BOBFW_EXPECT_QUALIFIED_FLASH="1" \
+  bash scripts/verify-bobfwtools-macos-release-preflight.sh "$APP" "$(git rev-parse HEAD)"
 BOBFW_DEVELOPER_IDENTITY="$IDENTITY" BOBFW_EXPECTED_TEAM_ID="$TEAM_ID" \
+BOBFW_ENTITLEMENTS_PATH="src-tauri/entitlements.developer-id.plist" \
   bash scripts/sign-bobfwtools-developer-id.sh "$APP" "$SIGNED"
 APP_ZIP="$OUT/BobFWTools-$LABEL-universal-macOS-notarization.zip"
 APP_NOTARY="$OUT/APP-NOTARIZATION.json"

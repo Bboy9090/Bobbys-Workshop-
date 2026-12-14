@@ -23,6 +23,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(feature = "qualified-flash")]
 mod flash_recovery;
+#[cfg(feature = "qualified-flash")]
+mod fastboot_factory;
+#[cfg(feature = "qualified-flash")]
+use fastboot_factory::fastboot_parse_factory_bundle;
+mod samsung_bundle;
+use samsung_bundle::samsung_parse_bundle_slots;
+mod license;
+use license::{license_activate, license_deactivate, license_status};
 #[cfg(feature = "legacy-backends")]
 mod python_backend;
 #[cfg(feature = "legacy-backends")]
@@ -6369,10 +6377,15 @@ fn tauri_get_registered_commands() -> Vec<&'static str> {
         "workstation_initialize",
         "audit_recent",
         "audit_log_path",
+        "samsung_parse_bundle_slots",
+        "license_status",
+        "license_activate",
+        "license_deactivate",
         "tauri_get_registered_commands",
     ];
     #[cfg(feature = "qualified-flash")]
     commands.extend_from_slice(&[
+        "fastboot_parse_factory_bundle",
         "bootforge_qualified_fastboot_devices",
         "bootforge_qualified_flash_inspect_image",
         "bootforge_qualification_bench_evidence_export",
@@ -6566,6 +6579,8 @@ bootforgeusb_transport_scan,
             #[cfg(feature = "qualified-flash")]
             bootforge_qualified_fastboot_devices,
             #[cfg(feature = "qualified-flash")]
+            fastboot_parse_factory_bundle,
+            #[cfg(feature = "qualified-flash")]
             bootforge_qualified_flash_inspect_image,
             #[cfg(feature = "qualified-flash")]
             bootforge_qualification_bench_evidence_export,
@@ -6625,6 +6640,10 @@ bootforgeusb_transport_scan,
             workstation_initialize,
             audit_recent,
             audit_log_path,
+            samsung_parse_bundle_slots,
+            license_status,
+            license_activate,
+            license_deactivate,
             tauri_get_registered_commands,
         ])
         .run(tauri::generate_context!())
