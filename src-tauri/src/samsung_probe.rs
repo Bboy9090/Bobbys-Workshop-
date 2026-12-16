@@ -104,11 +104,17 @@ fn read_pipe<R: Read>(mut pipe: Option<R>) -> Vec<u8> {
 }
 
 fn run_bounded_probe(program: &Path) -> Result<(bool, bool, Vec<u8>, Vec<u8>), String> {
-    let mut child = Command::new(program)
-        .args(probe_args())
+    let mut cmd = Command::new(program);
+    cmd.args(probe_args())
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd
         .spawn()
         .map_err(|e| format!("Could not start Heimdall read-only probe: {e}"))?;
 

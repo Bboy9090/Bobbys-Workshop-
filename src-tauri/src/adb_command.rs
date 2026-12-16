@@ -7,6 +7,11 @@ pub fn new_adb_command() -> Command {
     let mut command = Command::new("adb");
     #[cfg(target_os = "macos")]
     command.env("ADB_LIBUSB", "1");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     command
 }
 

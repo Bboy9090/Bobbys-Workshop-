@@ -46,9 +46,14 @@ pub struct WorkstationReadiness {
 }
 
 fn command_works(program: &std::path::Path, version_args: &[&str]) -> bool {
-    Command::new(program)
-        .args(version_args)
-        .output()
+    let mut cmd = Command::new(program);
+    cmd.args(version_args);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    cmd.output()
         .map(|out| out.status.success())
         .unwrap_or(false)
 }
@@ -60,13 +65,28 @@ fn managed_tool_candidates(program: &str) -> Vec<PathBuf> {
     #[cfg(not(target_os = "windows"))]
     let executable = program.to_string();
 
-    match program {
+    let mut candidates = match program {
         "adb" | "fastboot" => vec![
             root.join("platform-tools").join(&executable),
             root.join(&executable),
         ],
         _ => vec![root.join(&executable)],
+    };
+
+    #[cfg(target_os = "windows")]
+    if matches!(program, "adb" | "fastboot") {
+        if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
+            candidates.push(
+                PathBuf::from(local_app_data)
+                    .join("Android")
+                    .join("Sdk")
+                    .join("platform-tools")
+                    .join(&executable),
+            );
+        }
     }
+
+    candidates
 }
 
 pub(crate) fn resolve_command(program: &str, version_args: &[&str]) -> Option<PathBuf> {
@@ -106,7 +126,11 @@ fn expected_paths() -> Vec<(&'static str, PathBuf)> {
 
 #[cfg(target_os = "windows")]
 fn windows_driver_catalog() -> (bool, String) {
-    match Command::new("pnputil").args(["/enum-drivers"]).output() {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = Command::new("pnputil");
+    cmd.args(["/enum-drivers"]);
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    match cmd.output() {
         Ok(out) if out.status.success() => (
             true,
             String::from_utf8_lossy(&out.stdout).to_ascii_lowercase(),

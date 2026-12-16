@@ -9,7 +9,7 @@ const [platform, output] = process.argv.slice(2);
 const revision = process.env.BOBFWTOOLS_SOURCE_REVISION;
 const root = resolve(import.meta.dirname, '..');
 const out = resolve(output ?? '');
-const run = (command, args, options = {}) => execFileSync(command, args, {cwd:root, encoding:'utf8', timeout:180000, stdio:['ignore','pipe','pipe'], ...options});
+const run = (command, args, options = {}) => execFileSync(command, args, {cwd:root, encoding:'utf8', timeout:300000, stdio:['ignore','pipe','pipe'], ...options});
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
 
 if (!packageKinds[platform] || (platform === 'windows' ? process.platform !== 'win32' : process.platform !== 'linux')) throw new Error('Native runner for requested platform required');
@@ -65,11 +65,13 @@ try {
   }
   const nativeUiObserved = platform === 'windows' ? smoke?.nativeWebViewObserved === true : smoke?.nativeNavigationObserved === true;
   if (smoke?.status !== 'PASS' || smoke?.executionAuthorized !== false ||
-      smoke?.noPhoneOnDisposableRunner !== true || !nativeUiObserved) {
-    throw new Error('Native GUI launch/navigation failed safely or a host disk was exposed as a phone');
+      smoke?.noPhoneOnDisposableRunner !== true || !nativeUiObserved ||
+      (platform === 'windows' && smoke?.quietLaunchPassed !== true)) {
+    throw new Error('Native GUI launch/navigation/quiet-idle failed safely or a host disk was exposed as a phone');
   }
   const nativeSmoke = {path:'native-smoke.json',sha256:digest(readFileSync(join(out,'native-smoke.json')))};
   checks.push({capability:'Native CI GUI launch/navigation and host-storage exclusion',status:'PASS'},
+    ...(platform === 'windows' ? [{capability:'Quiet launch, 2-minute idle, zero visible CMD/PowerShell windows, and zero leftover helpers',status:'PASS'}] : []),
     {capability:'Device scan completion observable in hosted accessibility tree',status:smoke?.deviceScanComplete === true ? 'PASS' : 'BLOCKED'},
     {capability:platform === 'windows' ? 'Authenticode release signing' : 'Release checksum signature and trusted publication',status:'BLOCKED'},
     {capability:platform === 'windows' ? 'SmartScreen assessment on supported user Windows host' : 'Installation on supported physical Linux host',status:'NOT TESTED'},

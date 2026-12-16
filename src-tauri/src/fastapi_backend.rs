@@ -51,10 +51,14 @@ fn find_python_executable(app_handle: &AppHandle) -> Option<PathBuf> {
     }
     
     // Try PATH
-    if let Ok(output) = Command::new(if cfg!(target_os = "windows") { "python" } else { "python3" })
-        .arg("--version")
-        .output()
+    let mut python_probe = Command::new(if cfg!(target_os = "windows") { "python" } else { "python3" });
+    python_probe.arg("--version");
+    #[cfg(target_os = "windows")]
     {
+        use std::os::windows::process::CommandExt;
+        python_probe.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    if let Ok(output) = python_probe.output() {
         if output.status.success() {
             let python_cmd = if cfg!(target_os = "windows") { "python" } else { "python3" };
             println!("[FastAPI] Using system Python from PATH: {}", python_cmd);

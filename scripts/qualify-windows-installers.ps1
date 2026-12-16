@@ -16,7 +16,15 @@ $executable = Join-Path $nsisCopy 'bobfwtools.exe'
 if (-not (Test-Path $executable -PathType Leaf)) { throw 'NSIS-copied application missing' }
 Add-Type -AssemblyName UIAutomationClient
 Add-Type -AssemblyName UIAutomationTypes
+$watchedNames = @('cmd','powershell','pwsh','conhost','WindowsTerminal','adb','fastboot','pnputil','heimdall')
+$baselinePids = @{}
+Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $baselinePids[$_.Id] = $true }
+$visibleConsoleWindows = New-Object System.Collections.Generic.List[object]
+$seenConsoleKeys = @{}
 $app = Start-Process -FilePath $executable -PassThru
+$idleSecondsObserved = 0
+$quietLaunchPassed = $false
+$leftoverHelpers = @()
 try {
   $deadline = [DateTime]::UtcNow.AddSeconds(60)
   $names = @()
@@ -33,18 +41,87 @@ try {
     }
     Start-Sleep -Milliseconds 500
   }
+  $capturedTitle = $app.MainWindowTitle
+
+  # Monitor continuously for 120s idle: zero visible CMD/PowerShell/helper windows and zero early exits.
+  $idleStart = [DateTime]::UtcNow
+  $idleDeadline = $idleStart.AddSeconds(120)
+  while ([DateTime]::UtcNow -lt $idleDeadline) {
+    if ($app.HasExited) { throw "Native app exited during 2-minute idle: $($app.ExitCode)" }
+    foreach ($proc in (Get-Process -ErrorAction SilentlyContinue)) {
+      if ($baselinePids.ContainsKey($proc.Id)) { continue }
+      if (($watchedNames -contains $proc.ProcessName) -and ($proc.MainWindowHandle -ne 0)) {
+        $key = "$($proc.Id):$($proc.MainWindowHandle)"
+        if (-not $seenConsoleKeys.ContainsKey($key)) {
+          $seenConsoleKeys[$key] = $true
+          $cim = Get-CimInstance Win32_Process -Filter "ProcessId=$($proc.Id)" -ErrorAction SilentlyContinue
+          $parentName = $null
+          if ($cim -and $cim.ParentProcessId) {
+            $parentProc = Get-Process -Id $cim.ParentProcessId -ErrorAction SilentlyContinue
+            $parentName = $parentProc.ProcessName
+          }
+          $visibleConsoleWindows.Add(@{
+            pid = $proc.Id
+            processName = $proc.ProcessName
+            windowTitle = $proc.MainWindowTitle
+            parentPid = if ($cim) { $cim.ParentProcessId } else { $null }
+            parentName = $parentName
+          })
+        }
+      }
+    }
+    Start-Sleep -Milliseconds 500
+  }
+  $idleSecondsObserved = [Math]::Round(([DateTime]::UtcNow - $idleStart).TotalSeconds, 1)
+
+  # Quit cleanly and verify zero leftover app/helper processes.
+  if (-not $app.HasExited) {
+    $null = $app.CloseMainWindow()
+    if (-not $app.WaitForExit(10000)) {
+      Stop-Process -Id $app.Id -Force
+      throw 'BobFWTools main window did not exit cleanly within 10s'
+    }
+  }
+  Start-Sleep -Seconds 2
+  $leftoverHelpers = @(
+    Get-Process -ErrorAction SilentlyContinue | Where-Object {
+      (-not $baselinePids.ContainsKey($_.Id)) -and (($_.ProcessName -eq 'bobfwtools') -or ($watchedNames -contains $_.ProcessName))
+    } | ForEach-Object {
+      $cim = Get-CimInstance Win32_Process -Filter "ProcessId=$($_.Id)" -ErrorAction SilentlyContinue
+      @{ pid = $_.Id; processName = $_.ProcessName; parentPid = if ($cim) { $cim.ParentProcessId } else { $null } }
+    }
+  )
+
   # Hosted WebView2 currently exposes the native window + web-content boundary
   # through UIAutomation, but not the rendered DOM descendants. Do not invent a
   # completed device scan from an inaccessible subtree. Record that separately
   # and keep public release/device authority false.
   $scanComplete = $names -contains 'Device checks complete'
   $hostStorageAsPhone = ($names -contains 'Connected phones') -or ($names -contains 'MTP connection observed')
-  $titleObserved = $app.MainWindowTitle -like 'BobFWTools*'
-  $passed = $titleObserved -and $webViewObserved -and (-not $hostStorageAsPhone)
-  $receipt = @{status=$(if($passed){'PASS'}else{'FAIL'});observedAt=[DateTime]::UtcNow.ToString('o');scope='Windows CI native WebView2 GUI and isolated installer copies';title=$app.MainWindowTitle;navigationNames=$names;nativeWebViewObserved=$webViewObserved;deviceScanComplete=$scanComplete;noPhoneOnDisposableRunner=(-not $hostStorageAsPhone);hardwareQualified=$false;releaseQualified=$false;executionAuthorized=$false;executables=@(@{location='msi-copy';path=$msiExecutables[0].FullName},@{location='nsis-copy';path=$executable})}
+  $titleObserved = $capturedTitle -like 'BobFWTools*'
+  $quietLaunchPassed = ($idleSecondsObserved -ge 120) -and ($visibleConsoleWindows.Count -eq 0) -and ($leftoverHelpers.Count -eq 0)
+  $passed = $titleObserved -and $webViewObserved -and (-not $hostStorageAsPhone) -and $quietLaunchPassed
+  $receipt = @{
+    status=$(if($passed){'PASS'}else{'FAIL'})
+    observedAt=[DateTime]::UtcNow.ToString('o')
+    scope='Windows CI native WebView2 GUI, 2-minute idle quiet launch, and isolated installer copies'
+    title=$capturedTitle
+    navigationNames=$names
+    nativeWebViewObserved=$webViewObserved
+    deviceScanComplete=$scanComplete
+    noPhoneOnDisposableRunner=(-not $hostStorageAsPhone)
+    idleSecondsObserved=$idleSecondsObserved
+    visibleConsoleWindows=@($visibleConsoleWindows.ToArray())
+    leftoverHelpers=$leftoverHelpers
+    quietLaunchPassed=$quietLaunchPassed
+    hardwareQualified=$false
+    releaseQualified=$false
+    executionAuthorized=$false
+    executables=@(@{location='msi-copy';path=$msiExecutables[0].FullName},@{location='nsis-copy';path=$executable})
+  }
   $receipt | ConvertTo-Json -Depth 8 | Set-Content -Encoding utf8 (Join-Path $OutputDirectory 'native-smoke.json')
   Write-Output ('NATIVE_GUI_EVIDENCE ' + ($receipt | ConvertTo-Json -Depth 8 -Compress))
-  if (-not $passed) { throw 'Native WebView2 launch/accessibility boundary failed or host storage was exposed as a phone' }
+  if (-not $passed) { throw 'Native WebView2 launch/quiet-idle/leftover-helper check failed or host storage was exposed as a phone' }
 } finally {
   if (-not $app.HasExited) {
     $null = $app.CloseMainWindow()

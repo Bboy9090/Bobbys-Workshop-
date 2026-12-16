@@ -2377,8 +2377,14 @@ fn sha256_file(path: &std::path::Path) -> Result<String, String> {
 
 #[cfg(feature = "qualified-flash")]
 fn exact_fastboot_device_present(serial: &str) -> Result<bool, String> {
-    let output = Command::new("fastboot")
-        .arg("devices")
+    let mut cmd = Command::new("fastboot");
+    cmd.arg("devices");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd
         .output()
         .map_err(|e| format!("Could not enumerate fastboot devices: {e}"))?;
     if !output.status.success() {
@@ -2425,8 +2431,14 @@ where
 #[cfg(feature = "qualified-flash")]
 #[tauri::command]
 fn bootforge_qualified_fastboot_devices() -> Result<Vec<String>, String> {
-    let output = Command::new("fastboot")
-        .arg("devices")
+    let mut cmd = Command::new("fastboot");
+    cmd.arg("devices");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd
         .output()
         .map_err(|e| format!("Could not enumerate fastboot devices: {e}"))?;
     if !output.status.success() {
@@ -4609,6 +4621,11 @@ fn bootforge_issue_qualified_flash_grant(
 fn qualified_fastboot_flash_command(serial: &str, partition: &str, image: &str) -> Command {
     let mut cmd = Command::new("fastboot");
     cmd.arg("-s").arg(serial).arg("flash").arg(partition).arg(image);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     cmd
 }
 

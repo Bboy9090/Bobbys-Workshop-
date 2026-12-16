@@ -29,8 +29,14 @@ pub async fn workflow_capabilities() -> Result<DeviceCapabilityMatrix, String> {
     let mtp_connected = mtp_status.as_ref().map(|s| s.connected).unwrap_or(false);
 
     let authorized_adb: Vec<_> = adb.iter().filter(|d| d.authorized).collect();
-    let fastboot_present = std::process::Command::new("fastboot")
-        .arg("devices")
+    let mut fastboot_cmd = std::process::Command::new("fastboot");
+    fastboot_cmd.arg("devices");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        fastboot_cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let fastboot_present = fastboot_cmd
         .output()
         .ok()
         .map(|out| {
