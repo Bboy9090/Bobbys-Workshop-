@@ -21,15 +21,44 @@ $baselinePids = @{}
 Get-Process -ErrorAction SilentlyContinue | ForEach-Object { $baselinePids[$_.Id] = $true }
 $visibleConsoleWindows = New-Object System.Collections.Generic.List[object]
 $seenConsoleKeys = @{}
+
+function Sample-VisibleConsoleWindows([string]$Phase) {
+  foreach ($proc in (Get-Process -ErrorAction SilentlyContinue)) {
+    if ($baselinePids.ContainsKey($proc.Id)) { continue }
+    if (($watchedNames -contains $proc.ProcessName) -and ($proc.MainWindowHandle -ne 0)) {
+      $key = "$($proc.Id):$($proc.MainWindowHandle)"
+      if (-not $seenConsoleKeys.ContainsKey($key)) {
+        $seenConsoleKeys[$key] = $true
+        $cim = Get-CimInstance Win32_Process -Filter "ProcessId=$($proc.Id)" -ErrorAction SilentlyContinue
+        $parentName = $null
+        if ($cim -and $cim.ParentProcessId) {
+          $parentProc = Get-Process -Id $cim.ParentProcessId -ErrorAction SilentlyContinue
+          $parentName = $parentProc.ProcessName
+        }
+        $visibleConsoleWindows.Add(@{
+          phase = $Phase
+          pid = $proc.Id
+          processName = $proc.ProcessName
+          windowTitle = $proc.MainWindowTitle
+          parentPid = if ($cim) { $cim.ParentProcessId } else { $null }
+          parentName = $parentName
+        })
+      }
+    }
+  }
+}
+
 $app = Start-Process -FilePath $executable -PassThru
 $idleSecondsObserved = 0
 $quietLaunchPassed = $false
 $leftoverHelpers = @()
+$phasesMonitored = @('launch','device-detection-polling','idle-120s','quit')
 try {
   $deadline = [DateTime]::UtcNow.AddSeconds(60)
   $names = @()
   $webViewObserved = $false
   while ([DateTime]::UtcNow -lt $deadline) {
+    Sample-VisibleConsoleWindows 'launch'
     if ($app.HasExited) { throw "Native app exited early: $($app.ExitCode)" }
     $app.Refresh()
     if ($app.MainWindowHandle -ne 0) {
@@ -43,38 +72,18 @@ try {
   }
   $capturedTitle = $app.MainWindowTitle
 
-  # Monitor continuously for 120s idle: zero visible CMD/PowerShell/helper windows and zero early exits.
+  # Monitor continuously for 120s idle + 5s device-detection polling: zero visible CMD/PowerShell/helper windows and zero early exits.
   $idleStart = [DateTime]::UtcNow
   $idleDeadline = $idleStart.AddSeconds(120)
   while ([DateTime]::UtcNow -lt $idleDeadline) {
     if ($app.HasExited) { throw "Native app exited during 2-minute idle: $($app.ExitCode)" }
-    foreach ($proc in (Get-Process -ErrorAction SilentlyContinue)) {
-      if ($baselinePids.ContainsKey($proc.Id)) { continue }
-      if (($watchedNames -contains $proc.ProcessName) -and ($proc.MainWindowHandle -ne 0)) {
-        $key = "$($proc.Id):$($proc.MainWindowHandle)"
-        if (-not $seenConsoleKeys.ContainsKey($key)) {
-          $seenConsoleKeys[$key] = $true
-          $cim = Get-CimInstance Win32_Process -Filter "ProcessId=$($proc.Id)" -ErrorAction SilentlyContinue
-          $parentName = $null
-          if ($cim -and $cim.ParentProcessId) {
-            $parentProc = Get-Process -Id $cim.ParentProcessId -ErrorAction SilentlyContinue
-            $parentName = $parentProc.ProcessName
-          }
-          $visibleConsoleWindows.Add(@{
-            pid = $proc.Id
-            processName = $proc.ProcessName
-            windowTitle = $proc.MainWindowTitle
-            parentPid = if ($cim) { $cim.ParentProcessId } else { $null }
-            parentName = $parentName
-          })
-        }
-      }
-    }
+    Sample-VisibleConsoleWindows 'device-detection-polling-and-idle'
     Start-Sleep -Milliseconds 500
   }
   $idleSecondsObserved = [Math]::Round(([DateTime]::UtcNow - $idleStart).TotalSeconds, 1)
 
   # Quit cleanly and verify zero leftover app/helper processes.
+  Sample-VisibleConsoleWindows 'quit'
   if (-not $app.HasExited) {
     $null = $app.CloseMainWindow()
     if (-not $app.WaitForExit(10000)) {
@@ -83,6 +92,7 @@ try {
     }
   }
   Start-Sleep -Seconds 2
+  Sample-VisibleConsoleWindows 'post-quit'
   $leftoverHelpers = @(
     Get-Process -ErrorAction SilentlyContinue | Where-Object {
       (-not $baselinePids.ContainsKey($_.Id)) -and (($_.ProcessName -eq 'bobfwtools') -or ($watchedNames -contains $_.ProcessName))
@@ -111,6 +121,7 @@ try {
     deviceScanComplete=$scanComplete
     noPhoneOnDisposableRunner=(-not $hostStorageAsPhone)
     idleSecondsObserved=$idleSecondsObserved
+    phasesMonitored=$phasesMonitored
     visibleConsoleWindows=@($visibleConsoleWindows.ToArray())
     leftoverHelpers=$leftoverHelpers
     quietLaunchPassed=$quietLaunchPassed

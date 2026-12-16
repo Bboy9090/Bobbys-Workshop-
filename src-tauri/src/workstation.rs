@@ -58,35 +58,44 @@ fn command_works(program: &std::path::Path, version_args: &[&str]) -> bool {
         .unwrap_or(false)
 }
 
+fn tool_executable_name(program: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        format!("{program}.exe")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        program.to_string()
+    }
+}
+
 fn managed_tool_candidates(program: &str) -> Vec<PathBuf> {
     let root = workspace_root().join("tools");
-    #[cfg(target_os = "windows")]
-    let executable = format!("{program}.exe");
-    #[cfg(not(target_os = "windows"))]
-    let executable = program.to_string();
+    let executable = tool_executable_name(program);
 
-    let mut candidates = match program {
+    match program {
         "adb" | "fastboot" => vec![
             root.join("platform-tools").join(&executable),
             root.join(&executable),
         ],
         _ => vec![root.join(&executable)],
+    }
+}
+
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn android_sdk_tool_candidates(program: &str, local_app_data: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    if !matches!(program, "adb" | "fastboot") {
+        return Vec::new();
+    }
+    let Some(base) = local_app_data else {
+        return Vec::new();
     };
 
-    #[cfg(target_os = "windows")]
-    if matches!(program, "adb" | "fastboot") {
-        if let Some(local_app_data) = std::env::var_os("LOCALAPPDATA") {
-            candidates.push(
-                PathBuf::from(local_app_data)
-                    .join("Android")
-                    .join("Sdk")
-                    .join("platform-tools")
-                    .join(&executable),
-            );
-        }
-    }
-
-    candidates
+    vec![PathBuf::from(base)
+        .join("Android")
+        .join("Sdk")
+        .join("platform-tools")
+        .join(tool_executable_name(program))]
 }
 
 pub(crate) fn resolve_command(program: &str, version_args: &[&str]) -> Option<PathBuf> {
@@ -95,9 +104,22 @@ pub(crate) fn resolve_command(program: &str, version_args: &[&str]) -> Option<Pa
         return Some(path_program);
     }
 
-    managed_tool_candidates(program)
+    if let Some(managed) = managed_tool_candidates(program)
         .into_iter()
         .find(|candidate| candidate.is_file() && command_works(candidate, version_args))
+    {
+        return Some(managed);
+    }
+
+    #[cfg(target_os = "windows")]
+    if let Some(sdk_tool) = android_sdk_tool_candidates(program, std::env::var_os("LOCALAPPDATA").as_deref())
+        .into_iter()
+        .find(|candidate| candidate.is_file() && command_works(candidate, version_args))
+    {
+        return Some(sdk_tool);
+    }
+
+    None
 }
 
 fn workspace_root() -> PathBuf {
@@ -328,6 +350,29 @@ mod tests {
         let simg2img = readiness.tools.iter().find(|tool| tool.id == "simg2img").unwrap();
         assert!(!lz4.required_for_core_android_service);
         assert!(!simg2img.required_for_core_android_service);
+    }
+
+    #[test]
+    fn android_sdk_platform_tools_candidates_do_not_depend_on_runner_env() {
+        let synthetic_root = std::ffi::OsStr::new("SyntheticLocalAppData");
+        let tools_root = workspace_root().join("tools");
+
+        for program in ["adb", "fastboot"] {
+            let candidates = android_sdk_tool_candidates(program, Some(synthetic_root));
+            assert_eq!(candidates.len(), 1);
+            let candidate = &candidates[0];
+            assert!(candidate.starts_with(synthetic_root));
+            assert!(!candidate.starts_with(&tools_root));
+            assert!(candidate.ends_with(
+                PathBuf::from("Android")
+                    .join("Sdk")
+                    .join("platform-tools")
+                    .join(tool_executable_name(program))
+            ));
+        }
+
+        assert!(android_sdk_tool_candidates("lz4", Some(synthetic_root)).is_empty());
+        assert!(android_sdk_tool_candidates("adb", None).is_empty());
     }
 
     #[test]

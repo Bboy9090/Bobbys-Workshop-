@@ -22,13 +22,22 @@ describe('Windows quiet-launch and console-suppression contract', () => {
     }
   });
 
-  it('keeps Windows qualification checking 120s idle, visible console windows, and leftover helpers', () => {
+  it('keeps Windows qualification checking 120s idle, visible console windows across all phases, and leftover helpers', () => {
     const ps1 = read('scripts/qualify-windows-installers.ps1');
     const mjs = read('scripts/qualify-platform-packages.mjs');
+    expect(ps1).toContain('Sample-VisibleConsoleWindows');
+    expect(ps1).toContain('phasesMonitored');
     expect(ps1).toContain('AddSeconds(120)');
     expect(ps1).toContain('visibleConsoleWindows');
     expect(ps1).toContain('leftoverHelpers');
     expect(ps1).toContain('quietLaunchPassed');
     expect(mjs).toContain('quietLaunchPassed');
+  });
+
+  it('keeps managed tool candidates isolated from Android SDK discovery in workstation.rs', () => {
+    const ws = read('src-tauri/src/workstation.rs');
+    expect(ws).toContain('fn android_sdk_tool_candidates');
+    expect(ws).toContain('android_sdk_platform_tools_candidates_do_not_depend_on_runner_env');
+    expect(ws).toContain('adb_and_fastboot_have_managed_platform_tools_candidates');
   });
 });
