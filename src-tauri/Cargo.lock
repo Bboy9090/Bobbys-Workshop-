@@ -243,6 +243,7 @@ dependencies = [
  "dirs 6.0.0",
  "futures",
  "hmac",
+ "md-5",
  "mtp-rs",
  "reqwest 0.12.28",
  "serde",

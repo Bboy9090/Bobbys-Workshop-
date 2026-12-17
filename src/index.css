@@ -204,12 +204,12 @@ body {
 [class~="bg-violet-700"][class~="text-white"] { color: #ffffff; }
 
 .bw-workspace { background: #ffffff; }
-.bw-workspace > header { background: #ffffff; border-top: 3px solid #a33d0d; border-bottom-color: #cdd8e6; flex-wrap: wrap; gap: 10px; }
-.bw-navigation { width: 254px; background: #f4f6fa; }
+.bw-workspace > header { background: #f6f7f9; border-top: 3px solid #a33d0d; border-bottom-color: #d6dfe9; }
+.bw-navigation { width: 254px; background: #f6f7f9; }
 .bw-nav { display: grid; gap: 4px; }
-.bw-nav-title { margin: 4px 0 10px; color: #923509; font-size: 11px; font-weight: 750; letter-spacing: .07em; }
-.bw-nav a { display: block; border-left: 3px solid transparent; border-radius: 5px; padding: 8px 10px; font-size: 13px; color: #263c59; text-decoration: none; }
-.bw-nav a:hover, .bw-nav a:focus-visible { background: #ffead8; border-left-color: #a33d0d; color: #923509; }
+.bw-nav-title { margin: 4px 0 8px; color: #a33d0d; font-size: 10px; font-weight: 750; letter-spacing: .09em; }
+/* Studio sidebar link defaults handled via component classes */
+.bw-nav a:focus-visible { outline: 2px solid #a33d0d; outline-offset: 2px; }
 .bw-nav-divider { height: 1px; background: #d6dfe9; margin: 16px 0; }
 .bw-workspace main [id] { scroll-margin-top: 16px; }
 .bw-workspace main section { box-shadow: 0 2px 8px #18243509; }

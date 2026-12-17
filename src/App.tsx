@@ -26,6 +26,7 @@ import {
   getMtpStatus,
   getNativeUsbDevices,
   getWorkflowCapabilities,
+  getWorkstationReadiness,
   isTauriRuntime,
   saveAdbScreenshot,
   scanAdbDevices,
@@ -73,7 +74,19 @@ import {
   type FirmwareBundleSummary,
   type ModeTransitionVerification,
   type AdbModeCapabilities,
+  type WorkstationReadiness,
 } from './lib/desktop';
+import { StudioLaunchSplash } from './components/Studio/StudioLaunchSplash';
+import { TopHardwareBar } from './components/Studio/TopHardwareBar';
+import { StudioSidebar } from './components/Studio/StudioSidebar';
+import { StudioOverviewPanel } from './components/Studio/StudioOverviewPanel';
+import { ConsoleLogPanel } from './components/Studio/ConsoleLogPanel';
+import type {
+  StudioLogEntry,
+  StudioLogLevel,
+  StudioModuleId,
+  StudioTargetOption,
+} from './components/Studio/types';
 
 function formatBytes(value: number): string {
   if (!Number.isFinite(value) || value < 0) return 'Unknown';
@@ -156,7 +169,23 @@ export default function App() {
   const [manifestError, setManifestError] = useState<string | null>(null);
   const [manifestAttempt, setManifestAttempt] = useState(0);
   const [usbScanState, setUsbScanState] = useState<UsbScanState>('idle');
+  const [activeStudioModule, setActiveStudioModule] = useState<StudioModuleId>('matrix-doctor');
+  const [workstation, setWorkstation] = useState<WorkstationReadiness | null>(null);
+  const [selectedStudioTargetId, setSelectedStudioTargetId] = useState<string>('');
+  const [studioDetailsOpen, setStudioDetailsOpen] = useState<boolean>(false);
+  const [showLaunchSplash, setShowLaunchSplash] = useState<boolean>(
+    () => isTauriRuntime() && typeof navigator !== 'undefined' && !/jsdom/i.test(navigator.userAgent),
+  );
+  const [studioLogs, setStudioLogs] = useState<StudioLogEntry[]>([]);
+  const logSeq = useRef(0);
   const refreshInFlight = useRef(false);
+
+  const appendStudioLog = useCallback((level: StudioLogLevel, message: string) => {
+    logSeq.current += 1;
+    const timestamp = new Date().toTimeString().slice(0, 8);
+    const id = `${timestamp}-${logSeq.current}`;
+    setStudioLogs((current) => [...current.slice(-149), { id, timestamp, level, message }]);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -586,6 +615,14 @@ export default function App() {
 
       const matrix = hasCommand('workflow_capabilities') ? await getWorkflowCapabilities() : null;
       setCapabilities(matrix);
+      if (hasCommand('workstation_readiness')) {
+        try {
+          const readiness = await getWorkstationReadiness();
+          if (readiness) setWorkstation(readiness);
+        } catch {
+          // Keep last readiness snapshot if transient probe fails.
+        }
+      }
       try {
         const firmware = hasCommand('firmware_library_scan') ? await scanFirmwareLibrary() : null;
         const readyBundles = firmware?.bundles.filter((bundle) => bundle.planningReady) ?? [];
@@ -656,9 +693,15 @@ export default function App() {
           : report.usbConnections[0]?.deviceUid ?? null,
       );
       if (report.selectedAdbSerial) setAdbSelectedSerial(report.selectedAdbSerial);
+      appendStudioLog(
+        'OK',
+        `Diagnosis complete: ${report.usbDevicesSeen} USB · ${report.authorizedAdbDevices}/${report.adbDevicesSeen} ADB · grade ${report.connectionGrade}`,
+      );
       await refresh();
     } catch (error) {
-      setNativeError(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      appendStudioLog('ERR', `Diagnosis failed: ${message}`);
+      setNativeError(message);
     } finally {
       setDiagnosing(false);
     }
@@ -669,9 +712,13 @@ export default function App() {
     setCableDoctorBusy(true);
     setNativeError(null);
     try {
-      setCableDoctor(await runUsbCableDoctor(selectedDiagnosticUid));
+      const doctor = await runUsbCableDoctor(selectedDiagnosticUid);
+      setCableDoctor(doctor);
+      appendStudioLog('OK', `Cable Doctor (${doctor.grade}): ${doctor.summary}`);
     } catch (error) {
-      setNativeError(error instanceof Error ? error.message : String(error));
+      const message = error instanceof Error ? error.message : String(error);
+      appendStudioLog('ERR', `Cable Doctor failed: ${message}`);
+      setNativeError(message);
     } finally {
       setCableDoctorBusy(false);
     }
@@ -1254,84 +1301,197 @@ export default function App() {
   };
 
 
+  const studioTargets = useMemo<StudioTargetOption[]>(() => {
+    const options: StudioTargetOption[] = [];
+    const seenSerials = new Set<string>();
+
+    for (const device of usbDevices) {
+      const serial = device.serialNumber?.trim() || '';
+      if (serial) seenSerials.add(serial);
+      const matchingAdb = serial
+        ? adbDevices.find((adb) => adb.serial === serial)
+        : undefined;
+      options.push({
+        id: `usb:${device.deviceUid}`,
+        label: device.productName || device.manufacturer || device.platformHint,
+        transport: 'USB',
+        name: device.productName || device.manufacturer || device.platformHint || 'USB Device',
+        model: device.productName || device.platformHint,
+        manufacturer: device.manufacturer || '',
+        serial,
+        vidPid: `${hex(device.vendorId)}:${hex(device.productId)}`,
+        speed: device.speed,
+        platformHint: device.platformHint,
+        mode: device.mode,
+        evidenceSource: device.evidenceSource,
+        authorized: matchingAdb?.authorized,
+        usbUid: device.deviceUid,
+        adbSerial: matchingAdb?.serial,
+      });
+    }
+
+    for (const adb of adbDevices) {
+      if (seenSerials.has(adb.serial)) continue;
+      seenSerials.add(adb.serial);
+      const caps = adbModeCapabilities[adb.serial];
+      options.push({
+        id: `adb:${adb.serial}`,
+        label: caps?.model || adb.serial,
+        transport: 'ADB',
+        name: [caps?.manufacturer, caps?.model].filter(Boolean).join(' ') || adb.serial,
+        model: caps?.model || 'Android ADB',
+        manufacturer: caps?.manufacturer || '',
+        serial: adb.serial,
+        vidPid: 'ADB',
+        speed: adb.state,
+        platformHint: 'android-adb',
+        mode: adb.authorized ? 'adb-authorized' : 'adb-unauthorized',
+        evidenceSource: adb.evidenceSource,
+        authorized: adb.authorized,
+        adbSerial: adb.serial,
+      });
+    }
+
+    for (const serial of fastbootModeDevices) {
+      if (seenSerials.has(serial)) continue;
+      seenSerials.add(serial);
+      options.push({
+        id: `fastboot:${serial}`,
+        label: serial,
+        transport: 'FASTBOOT',
+        name: `Fastboot (${serial})`,
+        model: 'Fastboot Target',
+        manufacturer: '',
+        serial,
+        vidPid: 'FASTBOOT',
+        speed: 'fastboot',
+        platformHint: 'android-fastboot',
+        mode: 'fastboot',
+        evidenceSource: 'fastboot:devices',
+      });
+    }
+
+    if (mtpObservation === 'connected' && mtp && (!mtp.serialNumber || !seenSerials.has(mtp.serialNumber))) {
+      options.push({
+        id: `mtp:${mtp.targetId}`,
+        label: mtp.model || 'MTP Target',
+        transport: 'MTP',
+        name: [mtp.manufacturer, mtp.model].filter(Boolean).join(' ') || 'MTP Device',
+        model: mtp.model || 'Android MTP',
+        manufacturer: mtp.manufacturer || '',
+        serial: mtp.serialNumber || '',
+        vidPid: 'MTP',
+        speed: `${mtp.storages.length} storage`,
+        platformHint: mtp.deviceFamily,
+        mode: 'mtp',
+        evidenceSource: mtp.evidenceSource,
+      });
+    }
+
+    return options;
+  }, [usbDevices, adbDevices, adbModeCapabilities, fastbootModeDevices, mtp, mtpObservation]);
+
+  useEffect(() => {
+    setSelectedStudioTargetId((current) => {
+      if (current && studioTargets.some((target) => target.id === current)) {
+        return current;
+      }
+      return studioTargets[0]?.id ?? '';
+    });
+  }, [studioTargets]);
+
+  const selectedStudioTarget = useMemo(
+    () => studioTargets.find((target) => target.id === selectedStudioTargetId) ?? studioTargets[0] ?? null,
+    [studioTargets, selectedStudioTargetId],
+  );
+
+  const handleSelectStudioTarget = useCallback(
+    (targetId: string) => {
+      setSelectedStudioTargetId(targetId);
+      const found = studioTargets.find((target) => target.id === targetId);
+      if (!found) return;
+      if (found.usbUid) setSelectedDiagnosticUid(found.usbUid);
+      if (found.adbSerial) setAdbSelectedSerial(found.adbSerial);
+      appendStudioLog('INFO', `Selected target: [${found.transport}] ${found.name}`);
+    },
+    [studioTargets, appendStudioLog],
+  );
+
+  const handleSelectModule = useCallback((id: StudioModuleId, anchorId: string) => {
+    setActiveStudioModule(id);
+    document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, []);
+
+  const studioLinkGrade = useMemo(() => {
+    if (diagnostic?.connectionGrade) return diagnostic.connectionGrade;
+    if (cableDoctor?.grade) return cableDoctor.grade;
+    if (adbDevices.some((device) => device.authorized) || mtpObservation === 'connected') {
+      return 'EXCELLENT';
+    }
+    if (usbDevices.length > 0 || fastbootModeDevices.length > 0) return 'USABLE';
+    return 'NONE';
+  }, [diagnostic, cableDoctor, adbDevices, mtpObservation, usbDevices.length, fastbootModeDevices.length]);
+
+  useEffect(() => {
+    if (handshake?.status === 'ready') {
+      appendStudioLog('OK', `Native handshake ready (${handshake.correlation_id})`);
+    }
+  }, [handshake?.correlation_id, handshake?.status, appendStudioLog]);
+
   return (
-    <div className="bw-workspace flex h-screen flex-col bg-slate-950 text-slate-200">
-      <header className="flex shrink-0 items-center justify-between border-b border-slate-800 bg-slate-900 px-5 py-3">
-        <div>
-          <h1 className="text-lg font-semibold tracking-tight text-white">BobFWTools</h1>
-          <p className="text-xs text-slate-500">
-            Android connectivity · native USB + MTP
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <span className={`text-xs ${nativeRuntime ? 'text-emerald-400' : 'text-amber-300'}`}>
-            {nativeRuntime ? 'Native desktop core' : 'Browser preview'}
-          </span>
-          <span className={`text-xs ${manifestError === null && handshake?.status === 'ready' ? 'text-emerald-300' : 'text-amber-300'}`}>
-            {manifestError !== null ? 'Capability discovery failed' : handshake?.status === 'ready' ? `Handshake · ${handshake.correlation_id}` : nativeRuntime ? 'Handshake pending' : 'Native runtime unavailable'}
-          </span>
-          {transferBusy && <span className="text-xs text-cyan-300">Transfer running…</span>}
-          <button
-            type="button"
-            onClick={() => {
-              if (manifestError !== null) {
-                setManifestError(null);
-                setManifestAttempt((attempt) => attempt + 1);
-              } else {
-                void refresh();
-              }
-            }}
-            disabled={!nativeRuntime || refreshing || transferBusy || (registeredCommands === null && manifestError === null)}
-            className="rounded bg-orange-600 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 hover:bg-orange-500"
-          >
-            {refreshing ? 'Scanning…' : manifestError !== null ? 'Retry capability discovery' : nativeRuntime && registeredCommands === null ? 'Discovering capabilities…' : 'Scan now'}
-          </button>
-        </div>
-      </header>
+    <div className="bw-workspace flex h-screen flex-col bg-white text-[#182435]">
+      <StudioLaunchSplash visible={showLaunchSplash} onDismiss={() => setShowLaunchSplash(false)} />
 
-      <div className="flex min-h-0 flex-1">
-        <aside className="bw-navigation shrink-0 overflow-y-auto border-r border-slate-800 bg-slate-900/80 p-4">
-          <nav aria-label="Workspace navigation" className="bw-nav">
-            <div className="bw-nav-title">BOBFWTOOLS WORKSPACE</div>
-            <a href="#diagnostics">Connection Matrix & Doctor</a>
-            <a href="#samsung-status">Samsung connection status</a>
-            <a href="#repair-center">Repair Command Center</a>
-            <a href="#recovery-evidence">Recovery & evidence</a>
-            <a href="#package-manager">ADB App Manager</a>
-            <a href="#media-transfer">Media & file transfer</a>
-            <a href="#audit-jobs">Audit jobs & receipts</a>
-            <a href="#capability-matrix">Capability matrix</a>
-            <a href="#authorized-workflows">Authorized workflows</a>
-          </nav>
-          <div className="bw-nav-divider" aria-hidden="true" />
-          <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-500">
-            Physical USB
-          </h2>
+      <TopHardwareBar
+        subtitle="Android connectivity · native USB + MTP"
+        nativeRuntime={nativeRuntime}
+        refreshing={refreshing}
+        transferBusy={transferBusy}
+        cableDoctorBusy={cableDoctorBusy}
+        registeredCommands={registeredCommands}
+        manifestError={manifestError}
+        handshake={handshake}
+        targets={studioTargets}
+        selectedTargetId={selectedStudioTargetId}
+        onSelectTarget={handleSelectStudioTarget}
+        onScanAction={() => {
+          if (manifestError !== null) {
+            appendStudioLog('CMD', 'Retrying native capability discovery');
+            setManifestError(null);
+            setManifestAttempt((attempt) => attempt + 1);
+          } else {
+            appendStudioLog('CMD', 'Scanning USB, ADB, Fastboot, and MTP buses');
+            void refresh();
+          }
+        }}
+        onRunCableDoctor={() => {
+          appendStudioLog('CMD', 'Running USB Cable Doctor (5x stability test)');
+          void runCableDoctor();
+        }}
+        linkGrade={studioLinkGrade}
+        usbDevices={usbDevices}
+        onSelectModuleAnchor={(anchorId) => {
+          document.getElementById(anchorId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }}
+      />
 
-          <div role="status" className="mb-2 rounded border border-slate-800 bg-slate-950/60 p-3 text-sm text-slate-500">
-            {usbStatus.message}
-          </div>
-          {manifestError !== null && <div role="alert" className="mb-2 text-xs text-red-300">{manifestError}</div>}
-          {usbStatus.showDevices && (
-            <ul className="space-y-2">
-              {usbDevices.map((device) => (
-                <li key={device.deviceUid} className="rounded border border-slate-700 bg-slate-950/60 p-3">
-                  <div className="font-medium text-white">
-                    {device.productName || device.manufacturer || 'USB device'}
-                  </div>
-                  <div className="mt-1 text-xs text-cyan-300">{device.platformHint}</div>
-                  <div className="text-xs text-slate-400">{device.mode} · {device.speed}</div>
-                  <div className="mt-2 font-mono text-[11px] text-slate-600">
-                    {hex(device.vendorId)}:{hex(device.productId)}
-                  </div>
-                  <div className="mt-1 text-[11px] text-slate-600">{device.evidenceSource}</div>
-                </li>
-              ))}
-            </ul>
-          )}
-        </aside>
+      <div className="flex min-h-0 flex-1 flex-col xl:flex-row">
+        <StudioSidebar
+          activeModule={activeStudioModule}
+          onSelectModule={handleSelectModule}
+          workstation={workstation}
+          usbStatus={usbStatus}
+          usbScanState={usbScanState}
+          manifestError={manifestError}
+          usbDevices={usbDevices}
+          onInspectUsbDevice={(deviceUid) => {
+            handleSelectStudioTarget(`usb:${deviceUid}`);
+            setStudioDetailsOpen(true);
+            document.getElementById('studio-matrix-doctor')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }}
+        />
 
-        <main className="min-w-0 flex-1 overflow-y-auto p-5">
+        <main className="min-w-0 flex-1 overflow-y-auto bg-white p-5">
           {!nativeRuntime && <div role="status" className="mb-4 rounded-lg border border-cyan-700 bg-cyan-950/10 p-3 text-sm text-cyan-300">Browser preview: native hardware operations require the installed desktop application. No device scan or repair is performed here.</div>}
           <fieldset disabled={!nativeRuntime} className="min-w-0 border-0 p-0 m-0">
           {nativeError && (
@@ -1339,6 +1499,37 @@ export default function App() {
               {nativeError}
             </div>
           )}
+
+          <StudioOverviewPanel
+            nativeRuntime={nativeRuntime}
+            refreshing={refreshing}
+            diagnosing={diagnosing}
+            cableDoctorBusy={cableDoctorBusy}
+            targets={studioTargets}
+            selectedTarget={selectedStudioTarget}
+            onSelectTarget={handleSelectStudioTarget}
+            detailsOpen={studioDetailsOpen}
+            onToggleDetails={setStudioDetailsOpen}
+            onScanBus={() => {
+              appendStudioLog('CMD', 'Inspecting USB descriptors (bootforgeusb scan)');
+              void refresh();
+            }}
+            onRunDiagnosis={() => {
+              appendStudioLog('CMD', 'Running read-only phone diagnosis');
+              void runDiagnosis();
+            }}
+            onRunCableDoctor={() => {
+              appendStudioLog('CMD', 'Running USB Cable Doctor');
+              void runCableDoctor();
+            }}
+            linkGrade={studioLinkGrade}
+            usbDevices={usbDevices}
+            adbDevices={adbDevices}
+            adbModeCapabilities={adbModeCapabilities}
+            fastbootModeDevices={fastbootModeDevices}
+            mtp={mtp}
+            mtpConnected={mtpObservation === 'connected'}
+          />
 
           {(adbDevices.length > 0 || usbDevices.length > 0) && (
             <section className="mb-4 rounded-lg border border-emerald-900/70 bg-emerald-950/10 p-5">
@@ -2933,6 +3124,17 @@ export default function App() {
           </section>
           </fieldset>
         </main>
+
+        <ConsoleLogPanel
+          logs={studioLogs}
+          onClearLogs={() => setStudioLogs([])}
+          usbCount={usbDevices.length}
+          adbCount={adbDevices.length}
+          fastbootCount={fastbootModeDevices.length}
+          mtpConnected={mtpObservation === 'connected'}
+          linkGrade={studioLinkGrade}
+          commandCount={registeredCommands ? registeredCommands.length : null}
+        />
       </div>
     </div>
   );

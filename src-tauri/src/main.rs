@@ -23,6 +23,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 #[cfg(feature = "qualified-flash")]
 mod flash_recovery;
+#[cfg(feature = "qualified-flash")]
+mod fastboot_factory;
+#[cfg(feature = "qualified-flash")]
+use fastboot_factory::fastboot_parse_factory_bundle;
+mod samsung_bundle;
+use samsung_bundle::samsung_parse_bundle_slots;
+mod license;
+use license::{license_activate, license_deactivate, license_status};
 #[cfg(feature = "legacy-backends")]
 mod python_backend;
 #[cfg(feature = "legacy-backends")]
@@ -2369,8 +2377,14 @@ fn sha256_file(path: &std::path::Path) -> Result<String, String> {
 
 #[cfg(feature = "qualified-flash")]
 fn exact_fastboot_device_present(serial: &str) -> Result<bool, String> {
-    let output = Command::new("fastboot")
-        .arg("devices")
+    let mut cmd = Command::new("fastboot");
+    cmd.arg("devices");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd
         .output()
         .map_err(|e| format!("Could not enumerate fastboot devices: {e}"))?;
     if !output.status.success() {
@@ -2417,8 +2431,14 @@ where
 #[cfg(feature = "qualified-flash")]
 #[tauri::command]
 fn bootforge_qualified_fastboot_devices() -> Result<Vec<String>, String> {
-    let output = Command::new("fastboot")
-        .arg("devices")
+    let mut cmd = Command::new("fastboot");
+    cmd.arg("devices");
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    let output = cmd
         .output()
         .map_err(|e| format!("Could not enumerate fastboot devices: {e}"))?;
     if !output.status.success() {
@@ -4601,6 +4621,11 @@ fn bootforge_issue_qualified_flash_grant(
 fn qualified_fastboot_flash_command(serial: &str, partition: &str, image: &str) -> Command {
     let mut cmd = Command::new("fastboot");
     cmd.arg("-s").arg(serial).arg("flash").arg(partition).arg(image);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
     cmd
 }
 
@@ -6369,10 +6394,15 @@ fn tauri_get_registered_commands() -> Vec<&'static str> {
         "workstation_initialize",
         "audit_recent",
         "audit_log_path",
+        "samsung_parse_bundle_slots",
+        "license_status",
+        "license_activate",
+        "license_deactivate",
         "tauri_get_registered_commands",
     ];
     #[cfg(feature = "qualified-flash")]
     commands.extend_from_slice(&[
+        "fastboot_parse_factory_bundle",
         "bootforge_qualified_fastboot_devices",
         "bootforge_qualified_flash_inspect_image",
         "bootforge_qualification_bench_evidence_export",
@@ -6482,19 +6512,27 @@ fn main() {
             
             Ok(())
         })
-        .on_window_event(|_window, event| {
+        .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 #[cfg(feature = "legacy-backends")]
                 {
-                    stop_backend_server(&_window.app_handle());
+                    stop_backend_server(window.app_handle());
                     shutdown_python_backend();
 
-                    let state = _window.app_handle().state::<AppState>();
+                    let state = window.app_handle().state::<AppState>();
                     let fastapi_child = {
                         let mut guard = state.fastapi_backend.lock().unwrap_or_else(|p| p.into_inner());
                         guard.take()
                     };
                     shutdown_fastapi_backend(fastapi_child);
+                }
+
+                // Close the hidden secondary window and exit the Tauri event loop when the main window closes.
+                if window.label() == "main" {
+                    if let Some(aux) = window.app_handle().get_webview_window("advanced-device-actions") {
+                        let _ = aux.destroy();
+                    }
+                    window.app_handle().exit(0);
                 }
             }
         })
@@ -6566,6 +6604,8 @@ bootforgeusb_transport_scan,
             #[cfg(feature = "qualified-flash")]
             bootforge_qualified_fastboot_devices,
             #[cfg(feature = "qualified-flash")]
+            fastboot_parse_factory_bundle,
+            #[cfg(feature = "qualified-flash")]
             bootforge_qualified_flash_inspect_image,
             #[cfg(feature = "qualified-flash")]
             bootforge_qualification_bench_evidence_export,
@@ -6625,6 +6665,10 @@ bootforgeusb_transport_scan,
             workstation_initialize,
             audit_recent,
             audit_log_path,
+            samsung_parse_bundle_slots,
+            license_status,
+            license_activate,
+            license_deactivate,
             tauri_get_registered_commands,
         ])
         .run(tauri::generate_context!())

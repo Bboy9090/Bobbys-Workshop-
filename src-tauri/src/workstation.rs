@@ -46,19 +46,32 @@ pub struct WorkstationReadiness {
 }
 
 fn command_works(program: &std::path::Path, version_args: &[&str]) -> bool {
-    Command::new(program)
-        .args(version_args)
-        .output()
+    let mut cmd = Command::new(program);
+    cmd.args(version_args);
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    }
+    cmd.output()
         .map(|out| out.status.success())
         .unwrap_or(false)
 }
 
+fn tool_executable_name(program: &str) -> String {
+    #[cfg(target_os = "windows")]
+    {
+        format!("{program}.exe")
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        program.to_string()
+    }
+}
+
 fn managed_tool_candidates(program: &str) -> Vec<PathBuf> {
     let root = workspace_root().join("tools");
-    #[cfg(target_os = "windows")]
-    let executable = format!("{program}.exe");
-    #[cfg(not(target_os = "windows"))]
-    let executable = program.to_string();
+    let executable = tool_executable_name(program);
 
     match program {
         "adb" | "fastboot" => vec![
@@ -69,15 +82,44 @@ fn managed_tool_candidates(program: &str) -> Vec<PathBuf> {
     }
 }
 
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+fn android_sdk_tool_candidates(program: &str, local_app_data: Option<&std::ffi::OsStr>) -> Vec<PathBuf> {
+    if !matches!(program, "adb" | "fastboot") {
+        return Vec::new();
+    }
+    let Some(base) = local_app_data else {
+        return Vec::new();
+    };
+
+    vec![PathBuf::from(base)
+        .join("Android")
+        .join("Sdk")
+        .join("platform-tools")
+        .join(tool_executable_name(program))]
+}
+
 pub(crate) fn resolve_command(program: &str, version_args: &[&str]) -> Option<PathBuf> {
     let path_program = PathBuf::from(program);
     if command_works(&path_program, version_args) {
         return Some(path_program);
     }
 
-    managed_tool_candidates(program)
+    if let Some(managed) = managed_tool_candidates(program)
         .into_iter()
         .find(|candidate| candidate.is_file() && command_works(candidate, version_args))
+    {
+        return Some(managed);
+    }
+
+    #[cfg(target_os = "windows")]
+    if let Some(sdk_tool) = android_sdk_tool_candidates(program, std::env::var_os("LOCALAPPDATA").as_deref())
+        .into_iter()
+        .find(|candidate| candidate.is_file() && command_works(candidate, version_args))
+    {
+        return Some(sdk_tool);
+    }
+
+    None
 }
 
 fn workspace_root() -> PathBuf {
@@ -106,7 +148,11 @@ fn expected_paths() -> Vec<(&'static str, PathBuf)> {
 
 #[cfg(target_os = "windows")]
 fn windows_driver_catalog() -> (bool, String) {
-    match Command::new("pnputil").args(["/enum-drivers"]).output() {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = Command::new("pnputil");
+    cmd.args(["/enum-drivers"]);
+    cmd.creation_flags(0x08000000); // CREATE_NO_WINDOW
+    match cmd.output() {
         Ok(out) if out.status.success() => (
             true,
             String::from_utf8_lossy(&out.stdout).to_ascii_lowercase(),
@@ -304,6 +350,29 @@ mod tests {
         let simg2img = readiness.tools.iter().find(|tool| tool.id == "simg2img").unwrap();
         assert!(!lz4.required_for_core_android_service);
         assert!(!simg2img.required_for_core_android_service);
+    }
+
+    #[test]
+    fn android_sdk_platform_tools_candidates_do_not_depend_on_runner_env() {
+        let synthetic_root = std::ffi::OsStr::new("SyntheticLocalAppData");
+        let tools_root = workspace_root().join("tools");
+
+        for program in ["adb", "fastboot"] {
+            let candidates = android_sdk_tool_candidates(program, Some(synthetic_root));
+            assert_eq!(candidates.len(), 1);
+            let candidate = &candidates[0];
+            assert!(candidate.starts_with(synthetic_root));
+            assert!(!candidate.starts_with(&tools_root));
+            assert!(candidate.ends_with(
+                PathBuf::from("Android")
+                    .join("Sdk")
+                    .join("platform-tools")
+                    .join(tool_executable_name(program))
+            ));
+        }
+
+        assert!(android_sdk_tool_candidates("lz4", Some(synthetic_root)).is_empty());
+        assert!(android_sdk_tool_candidates("adb", None).is_empty());
     }
 
     #[test]
