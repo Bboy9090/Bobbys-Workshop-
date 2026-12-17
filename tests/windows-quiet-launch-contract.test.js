@@ -40,4 +40,11 @@ describe('Windows quiet-launch and console-suppression contract', () => {
     expect(ws).toContain('android_sdk_platform_tools_candidates_do_not_depend_on_runner_env');
     expect(ws).toContain('adb_and_fastboot_have_managed_platform_tools_candidates');
   });
+
+  it('closes the hidden secondary window and exits cleanly when the main window closes', () => {
+    const main = read('src-tauri/src/main.rs');
+    expect(main).toContain('if window.label() == "main"');
+    expect(main).toContain('get_webview_window("advanced-device-actions")');
+    expect(main).toContain('.exit(0)');
+  });
 });

@@ -6512,19 +6512,27 @@ fn main() {
             
             Ok(())
         })
-        .on_window_event(|_window, event| {
+        .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
                 #[cfg(feature = "legacy-backends")]
                 {
-                    stop_backend_server(&_window.app_handle());
+                    stop_backend_server(window.app_handle());
                     shutdown_python_backend();
 
-                    let state = _window.app_handle().state::<AppState>();
+                    let state = window.app_handle().state::<AppState>();
                     let fastapi_child = {
                         let mut guard = state.fastapi_backend.lock().unwrap_or_else(|p| p.into_inner());
                         guard.take()
                     };
                     shutdown_fastapi_backend(fastapi_child);
+                }
+
+                // Close the hidden secondary window and exit the Tauri event loop when the main window closes.
+                if window.label() == "main" {
+                    if let Some(aux) = window.app_handle().get_webview_window("advanced-device-actions") {
+                        let _ = aux.destroy();
+                    }
+                    window.app_handle().exit(0);
                 }
             }
         })
