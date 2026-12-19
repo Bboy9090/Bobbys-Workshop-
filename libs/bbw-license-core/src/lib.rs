@@ -5,6 +5,7 @@
 //! results describe software entitlements only; they never grant device-altering access.
 
 mod error;
+mod lease;
 mod policy;
 mod reconcile;
 mod token;
@@ -21,3 +22,5 @@ pub use token::{
     ROLLBACK_TOLERANCE_SECS, SUPPORTED_VERSION, TOKEN_PREFIX,
 };
 pub use trust::{KeyStatus, TrustStore, TrustedKey};
+
+pub use lease::{verify_lease, LeaseContext, LeasePayload, VerifiedLease, LEASE_PREFIX, MAX_LEASE_SECONDS};

@@ -18,7 +18,7 @@ fail() {
 plutil -lint "$ENTITLEMENTS" >/dev/null
 security find-identity -v -p codesigning | grep -F "$IDENTITY" >/dev/null || fail "requested signing identity is not available"
 
-rm -rf "$OUTPUT_APP"
+[[ ! -e "$OUTPUT_APP" && ! -L "$OUTPUT_APP" ]] || fail "output app already exists; preserve it and select a fresh destination"
 ditto "$SOURCE_APP" "$OUTPUT_APP"
 
 # Sign nested Mach-O libraries, frameworks, and helper binaries inside-out before signing the outer bundle.
@@ -45,6 +45,7 @@ codesign --verify --deep --strict --verbose=2 "$OUTPUT_APP"
 bash scripts/verify-bobfwtools-macos-app.sh "$OUTPUT_APP"
 
 SIGNATURE_DETAILS="$(codesign -dv --verbose=4 "$OUTPUT_APP" 2>&1)"
+printf '%s\n' "$SIGNATURE_DETAILS" | grep -F 'Authority=Developer ID Application:' >/dev/null || fail "Developer ID Application authority missing"
 TEAM_ID="$(printf '%s\n' "$SIGNATURE_DETAILS" | awk -F= '/^TeamIdentifier=/ {print $2; exit}')"
 [[ -n "$TEAM_ID" ]] || fail "signed app is missing TeamIdentifier"
 if [[ -n "$EXPECTED_TEAM_ID" && "$TEAM_ID" != "$EXPECTED_TEAM_ID" ]]; then

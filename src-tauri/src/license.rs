@@ -108,6 +108,7 @@ pub fn validate_cached_state(cached: LicenseState, current_unix: u64) -> License
     if cached.active
         && cached.machine_id == current_machine
         && cached.signature_hex == expected_sig
+        && cached.verified_at_unix <= current_unix
         && age <= OFFLINE_GRACE_SECONDS
     {
         cached
@@ -207,8 +208,11 @@ pub async fn license_activate(license_key: String) -> Result<LicenseState, Strin
 
 #[tauri::command]
 pub fn license_deactivate() -> Result<LicenseState, String> {
-    if let Ok(path) = cache_path() {
-        let _ = fs::remove_file(path);
+    let path = cache_path()?;
+    match fs::remove_file(path) {
+        Ok(()) => {},
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {},
+        Err(e) => return Err(format!("Unable to remove local license: {e}")),
     }
     Ok(community_default())
 }
@@ -242,6 +246,7 @@ mod tests {
         assert!(!rejected_tamper.active);
         assert_eq!(rejected_tamper.tier, "community");
 
+        assert!(!validate_cached_state(valid.clone(), now - 1).active);
         let rejected_expired = validate_cached_state(valid, now + OFFLINE_GRACE_SECONDS + 1);
         assert!(!rejected_expired.active);
     }
