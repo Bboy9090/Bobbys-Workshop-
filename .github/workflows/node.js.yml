@@ -41,6 +41,12 @@ jobs:
     - name: Build
       run: npm run build --if-present
       
+    - name: DTC licensing and executable contracts
+      run: |
+        node --test tests/dtc-executable-identity.test.mjs libs/bbw-license-core/tests/lease-wire.test.mjs tests/licensing/provider-authority.test.mjs
+        python3 scripts/tests/test-bobfwtools-public-release.py
+        bash scripts/tests/test-bobfwtools-release-source.sh
+
     - name: Agent checkpoint contracts
       run: node --test scripts/agents/checkpoint-validator.test.cjs
 
@@ -73,6 +79,11 @@ jobs:
 
     - name: Build Frontend
       run: npm run build
+
+    - name: Test licensing verifier and issuer separately
+      run: |
+        cargo test --locked --manifest-path libs/bbw-license-core/Cargo.toml
+        cargo test --locked --manifest-path libs/bbw-license-core/Cargo.toml --features issuer
 
     - name: Check embedded USB crate
       run: cargo check --manifest-path libs/bootforgeusb/Cargo.toml --no-default-features

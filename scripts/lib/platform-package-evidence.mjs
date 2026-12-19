@@ -36,3 +36,13 @@ export function requirePackageSet(platform, artifacts) {
     throw new Error('Distinct nonempty installers with SHA-256 evidence required');
   }
 }
+
+export function requireMatchingExecutables(executables) {
+  const builds = executables.filter(item => item.location === 'build');
+  if (builds.length !== 1 || executables.length < 2 ||
+      new Set(executables.map(item => item.location)).size !== executables.length ||
+      !/^[a-f0-9]{64}$/.test(builds[0]?.sha256 ?? '') ||
+      executables.some(item => item.sha256 !== builds[0].sha256)) {
+    throw new Error('Packaged executable does not match exact built executable SHA-256');
+  }
+}

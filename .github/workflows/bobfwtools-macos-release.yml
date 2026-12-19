@@ -112,28 +112,27 @@ jobs:
         run: npm run tauri:build:macos:ci
 
       - name: Verify universal safe build
+        env:
+          BOBFW_ENTITLEMENTS_PATH: src-tauri/entitlements.developer-id.plist
+          BOBFW_EXPECT_QUALIFIED_FLASH: "0"
         run: bash scripts/verify-bobfwtools-macos-release-preflight.sh
 
       - name: Sign BobFWTools.app
+        env:
+          BOBFW_ENTITLEMENTS_PATH: src-tauri/entitlements.developer-id.plist
         shell: bash
         run: |
           set -euo pipefail
           APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools.app"
 
-          codesign             --force             --deep             --options runtime             --timestamp             --entitlements src-tauri/entitlements.mac.plist             --sign "$BOBFW_DEVELOPER_IDENTITY"             "$APP"
-
-          codesign --verify --deep --strict --verbose=2 "$APP"
-          DETAILS="$(codesign -dv --verbose=4 "$APP" 2>&1)"
-          printf '%s\n' "$DETAILS"
-
-          printf '%s\n' "$DETAILS" | grep -F "Authority=Developer ID Application:"
-          printf '%s\n' "$DETAILS" | grep -F "TeamIdentifier=$APPLE_TEAM_ID"
+          SIGNED="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools-DeveloperID.app"
+          bash scripts/sign-bobfwtools-developer-id.sh "$APP" "$SIGNED"
 
       - name: Notarize and staple app
         shell: bash
         run: |
           set -euo pipefail
-          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools.app"
+          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools-DeveloperID.app"
           ZIP="$RUNNER_TEMP/BobFWTools-universal-macOS-notarization.zip"
           OUT="$RUNNER_TEMP/release"
           APP_NOTARY_JSON="$OUT/APP-NOTARIZATION.json"
@@ -167,12 +166,14 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools.app"
+          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools-DeveloperID.app"
           OUT="$RUNNER_TEMP/release"
           DMG="$OUT/BobFWTools-${{ steps.release_label.outputs.safe }}-universal-macOS.dmg"
           mkdir -p "$OUT"
 
-          hdiutil create             -volname "BobFWTools"             -srcfolder "$APP"             -ov             -format UDZO             "$DMG"
+          hdiutil create             -volname "BobFWTools"             -srcfolder "$APP"             -format UDZO             "$DMG"
+
+          bash scripts/sign-bobfwtools-developer-id-dmg.sh "$DMG"
 
           DMG_NOTARY_JSON="$OUT/DMG-NOTARIZATION.json"
           xcrun notarytool submit "$DMG" \
@@ -204,7 +205,7 @@ jobs:
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/release"
-          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools.app"
+          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools-DeveloperID.app"
           BIN="$APP/Contents/MacOS/bobfwtools"
           RECEIPT="$OUT/RELEASE-RECEIPT.txt"
 
@@ -240,7 +241,7 @@ jobs:
         run: |
           set -euo pipefail
           OUT="$RUNNER_TEMP/release"
-          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools.app"
+          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools-DeveloperID.app"
           DMG="$OUT/BobFWTools-${{ steps.release_label.outputs.safe }}-universal-macOS.dmg"
           bash scripts/create-bobfwtools-release-receipt.sh \
             "$APP" \
