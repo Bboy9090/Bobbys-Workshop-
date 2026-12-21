@@ -23,6 +23,7 @@ describe('BobFWTools macOS signed release contract', () => {
   it('keeps the public release non-qualified, serialized, signed, notarized, and auditable', () => {
     const workflow = read('.github/workflows/bobfwtools-macos-release.yml');
     const preflight = read('scripts/verify-bobfwtools-macos-release-preflight.sh');
+    const executableCheck = read('scripts/verify-bobfwtools-public-executable.py');
     const receipt = read('scripts/create-bobfwtools-release-receipt.sh');
 
     expect(workflow).toContain('concurrency:');
@@ -36,8 +37,13 @@ describe('BobFWTools macOS signed release contract', () => {
     expect(workflow).toContain('DMG-NOTARIZATION.json');
     expect(workflow).toContain('RELEASE-RECEIPT.json');
 
-    expect(preflight).toContain('qualified destructive executor');
-    expect(preflight).toContain('qualified destructive');
+    expect(workflow).toContain('BOBFW_EXPECT_QUALIFIED_FLASH: "0"');
+    expect(preflight).toContain('0) python3 scripts/verify-bobfwtools-public-executable.py "$BIN" "$EXPECTED_SOURCE_SHA"');
+    expect(preflight).toContain('fail "invalid qualified-flash expectation"');
+    expect(executableCheck).toContain('qualified destructive executor marker');
+    expect(executableCheck).toContain('bootforge_qualified_fastboot_devices');
+    expect(executableCheck).toContain('issue-qualified-flash-grant');
+    expect(receipt).toContain('python3 scripts/verify-bobfwtools-public-executable.py "$BIN" "$SOURCE_REVISION"');
     expect(preflight).toContain('release config must not bundle legacy resources');
     expect(preflight).toContain('release config must not declare external binaries');
     expect(receipt).toContain('com.bobbyblanco.bobfwtools.release-receipt.v2');
