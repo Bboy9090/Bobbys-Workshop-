@@ -5,6 +5,32 @@ export const packageKinds = {
   linux: ['appimage', 'deb'],
 };
 
+const TAURI_BUNDLE_UNKNOWN_MARKER = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_UNK', 'ascii');
+const TAURI_BUNDLE_TYPE_MARKERS = [
+  '__TAURI_BUNDLE_TYPE_VAR_DEB',
+  '__TAURI_BUNDLE_TYPE_VAR_RPM',
+  '__TAURI_BUNDLE_TYPE_VAR_APP',
+  '__TAURI_BUNDLE_TYPE_VAR_PAC',
+  '__TAURI_BUNDLE_TYPE_VAR_MSI',
+  '__TAURI_BUNDLE_TYPE_VAR_NSS',
+].map(marker => Buffer.from(marker, 'ascii'));
+
+// Normalize only Tauri 2's fixed-width 27-byte bundle-type variable patched in-place
+// by tauri-bundler (tauri-utils::platform::__TAURI_BUNDLE_TYPE).
+export function normalizeTauriBundleType(bytes) {
+  const copy = Buffer.from(bytes);
+  for (const marker of TAURI_BUNDLE_TYPE_MARKERS) {
+    let offset = 0;
+    while (offset <= copy.length - marker.length) {
+      const idx = copy.indexOf(marker, offset);
+      if (idx === -1) break;
+      TAURI_BUNDLE_UNKNOWN_MARKER.copy(copy, idx);
+      offset = idx + marker.length;
+    }
+  }
+  return copy;
+}
+
 // Binary fixtures belong in tests only. Release callers must supply the actual
 // built or installer-copied executable bytes and a full, immutable revision.
 export function inspectStandardExecutable(bytes, revision, platform) {
@@ -24,7 +50,13 @@ export function inspectStandardExecutable(bytes, revision, platform) {
       throw new Error('Expected x86_64 ELF architecture');
     }
   } else throw new Error('Unsupported package platform');
-  return {architecture: 'x86_64', sha256: createHash('sha256').update(bytes).digest('hex'), qualifiedDestructiveWriterIncluded: false};
+  return {
+    architecture: 'x86_64',
+    bytes: bytes.length,
+    sha256: createHash('sha256').update(bytes).digest('hex'),
+    normalizedSha256: createHash('sha256').update(normalizeTauriBundleType(bytes)).digest('hex'),
+    qualifiedDestructiveWriterIncluded: false,
+  };
 }
 
 export function requirePackageSet(platform, artifacts) {
@@ -38,36 +70,18 @@ export function requirePackageSet(platform, artifacts) {
 }
 
 export function requireMatchingExecutables(executables) {
-  if (!Array.isArray(executables) || executables.length < 2 ||
+  const builds = Array.isArray(executables) ? executables.filter(item => item.location === 'build') : [];
+  const expected = builds[0]?.normalizedSha256 ?? builds[0]?.sha256 ?? '';
+  if (builds.length !== 1 || executables.length < 2 ||
       new Set(executables.map(item => item.location)).size !== executables.length ||
-      executables.some(item => !/^[a-f0-9]{64}$/.test(item?.sha256 ?? ''))) {
-    throw new Error('Packaged executable does not match exact built executable SHA-256');
-  }
-  const perBundleBuilds = executables.filter(item => typeof item.location === 'string' && item.location.startsWith('build-'));
-  if (perBundleBuilds.length > 0) {
-    const buildMap = new Map(perBundleBuilds.map(item => [item.location.slice('build-'.length), item.sha256]));
-    const copies = executables.filter(item => !(typeof item.location === 'string' && item.location.startsWith('build-')));
-    if (buildMap.size === 0 || copies.length !== buildMap.size) {
-      throw new Error('Packaged executable does not match exact built executable SHA-256');
-    }
-    const matchedKinds = new Set();
-    for (const copy of copies) {
-      if (typeof copy.location !== 'string' || !copy.location.endsWith('-copy')) {
-        throw new Error('Packaged executable does not match exact built executable SHA-256');
-      }
-      const kind = copy.location.slice(0, -'-copy'.length);
-      if (!buildMap.has(kind) || copy.sha256 !== buildMap.get(kind)) {
-        throw new Error('Packaged executable does not match exact built executable SHA-256');
-      }
-      matchedKinds.add(kind);
-    }
-    if (matchedKinds.size !== buildMap.size) {
-      throw new Error('Packaged executable does not match exact built executable SHA-256');
-    }
-    return;
-  }
-  const builds = executables.filter(item => item.location === 'build');
-  if (builds.length !== 1 || executables.some(item => item.sha256 !== builds[0].sha256)) {
-    throw new Error('Packaged executable does not match exact built executable SHA-256');
+      !/^[a-f0-9]{64}$/.test(expected) ||
+      executables.some(item => {
+        const actual = item?.normalizedSha256 ?? item?.sha256 ?? '';
+        return !/^[a-f0-9]{64}$/.test(actual) || actual !== expected;
+      })) {
+    const summary = Array.isArray(executables)
+      ? executables.map(({location, bytes, sha256, normalizedSha256}) => ({location, bytes, sha256, normalizedSha256}))
+      : executables;
+    throw new Error('Packaged executable does not match exact built executable SHA-256: ' + JSON.stringify(summary));
   }
 }

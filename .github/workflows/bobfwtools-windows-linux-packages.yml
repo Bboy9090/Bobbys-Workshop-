@@ -62,18 +62,7 @@ jobs:
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features
       - run: cargo test --manifest-path src-tauri/Cargo.toml --locked --no-default-features --features qualified-flash
       - name: Build standard platform installers
-        env:
-          BUNDLES: ${{ matrix.bundles }}
-        run: >-
-          node -e "const cp=require('node:child_process'),fs=require('node:fs'),path=require('node:path');
-          const exe=process.platform==='win32'?'bobfwtools.exe':'bobfwtools';
-          const built=path.join('src-tauri','target','release',exe);
-          for (const kind of process.env.BUNDLES.split(',').map(s=>s.trim()).filter(Boolean)) {
-          cp.execFileSync('npx',['tauri','build','--bundles',kind],{stdio:'inherit',shell:process.platform==='win32'});
-          const dst=path.join('src-tauri','target','release','bundle',kind,'built-executable.bin');
-          fs.mkdirSync(path.dirname(dst),{recursive:true});
-          fs.copyFileSync(built,dst);
-          }"
+        run: npx tauri build --bundles ${{ matrix.bundles }}
       - name: Inspect installer copies and smoke native GUI
         run: node scripts/qualify-platform-packages.mjs ${{ matrix.platform }} "${{ runner.temp }}/BobFWTools-package-evidence"
       - name: Retain an explicit failed gate receipt

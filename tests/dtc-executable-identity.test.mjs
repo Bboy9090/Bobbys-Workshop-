@@ -30,27 +30,36 @@ for (const platform of ['windows', 'linux']) {
     assert.throws(() => requireMatchingExecutables([inventory[0],inventory[1],inventory[1]]), /does not match/);
   });
 
-  test(platform + ' validates per-bundle patched executables independently', () => {
-    const kinds = platform === 'windows' ? ['msi', 'nsis'] : ['appimage', 'deb'];
-    const firstBuilt = fixture(platform);
-    const secondBuilt = Buffer.from(firstBuilt); secondBuilt[126] = 2;
-    const tampered = Buffer.from(firstBuilt); tampered[127] = 9;
-    const valid = [
-      {location:`build-${kinds[0]}`, ...inspectStandardExecutable(firstBuilt, revision, platform)},
-      {location:`build-${kinds[1]}`, ...inspectStandardExecutable(secondBuilt, revision, platform)},
-      {location:`${kinds[0]}-copy`, ...inspectStandardExecutable(firstBuilt, revision, platform)},
-      {location:`${kinds[1]}-copy`, ...inspectStandardExecutable(secondBuilt, revision, platform)},
-    ];
-    assert.doesNotThrow(() => requireMatchingExecutables(valid));
-    // Tampered copy fails
-    const badCopy = valid.slice();
-    badCopy[2] = {location:`${kinds[0]}-copy`, ...inspectStandardExecutable(tampered, revision, platform)};
-    assert.throws(() => requireMatchingExecutables(badCopy), /does not match/);
-    // Swapped bundle copy fails
-    const swapped = valid.slice();
-    swapped[2] = {location:`${kinds[0]}-copy`, ...inspectStandardExecutable(secondBuilt, revision, platform)};
-    assert.throws(() => requireMatchingExecutables(swapped), /does not match/);
-    // Missing pair fails
-    assert.throws(() => requireMatchingExecutables(valid.slice(0, 3)), /does not match/);
+  test(platform + ' accepts Tauri 2 bundle-type marker patching while rejecting any other byte change', () => {
+    const markerOffset = 128;
+    const unk = Buffer.from('__TAURI_BUNDLE_TYPE_VAR_UNK', 'ascii');
+    const suffixes = platform === 'windows' ? ['MSI', 'NSS'] : ['APP', 'DEB'];
+    const built = Buffer.alloc(160);
+    fixture(platform).copy(built, 0);
+    unk.copy(built, markerOffset);
+
+    const patchedCopies = suffixes.map(suffix => {
+      const buf = Buffer.from(built);
+      Buffer.from('__TAURI_BUNDLE_TYPE_VAR_' + suffix, 'ascii').copy(buf, markerOffset);
+      return buf;
+    });
+
+    const buildInfo = inspectStandardExecutable(built, revision, platform);
+    const copyInfos = patchedCopies.map((buf, i) => ({
+      location: suffixes[i].toLowerCase() + '-copy',
+      ...inspectStandardExecutable(buf, revision, platform),
+    }));
+    // Raw sha256 stays distinct while normalized match passes.
+    assert.notEqual(copyInfos[0].sha256, buildInfo.sha256);
+    assert.notEqual(copyInfos[1].sha256, buildInfo.sha256);
+    assert.doesNotThrow(() => requireMatchingExecutables([{location: 'build', ...buildInfo}, ...copyInfos]));
+
+    // Changing any other byte alongside the Tauri bundle-type patch still fails.
+    const tampered = Buffer.from(patchedCopies[0]);
+    tampered[159] = 1;
+    assert.throws(() => requireMatchingExecutables([
+      {location: 'build', ...buildInfo},
+      {location: 'tampered-copy', ...inspectStandardExecutable(tampered, revision, platform)},
+    ]), /does not match/);
   });
 }
