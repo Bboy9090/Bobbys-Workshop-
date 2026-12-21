@@ -62,6 +62,8 @@ jobs:
           exit "$failed"
 
       - name: Upload Owner Private macOS Archive
+        # Keep compile/verification in ordinary CI; confidential artifacts require a private repository.
+        if: github.event.repository.private == true
         uses: actions/upload-artifact@v4
         with:
           name: BobFWTools-Owner-Private-macOS

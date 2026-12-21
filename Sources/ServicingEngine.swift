@@ -359,7 +359,7 @@ struct CombinationBuildProfile: Identifiable, Equatable {
     let defaultPit: String
     let multiCscContainer: String
     let compatibleCscs: [String]
-    let isFusedSafe: Bool
+    let isFusedSafe: Bool // Catalog entries cannot establish fuse safety.
 }
 
 struct CscFallbackRegistry {
@@ -488,7 +488,7 @@ struct CscFallbackRegistry {
         let group = profile?.group ?? "OXM"
         let fallback = profile?.openFallback ?? clean
         let targetContainer = containerHint?.uppercased().contains("OYN") == true ? "OYN" : group
-        let isDirect = profile != nil
+        let isDirect = false // Registry membership does not establish an authenticated optics match.
         let summary = "CSC \(clean): \(profile?.region ?? "Multi-Carrier CSC Profile") (Container: \(targetContainer), Open Fallback: \(fallback))"
         return CscFallbackResolution(
             requestedCsc: clean,
@@ -510,7 +510,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 16 (One UI 8.0)", defaultPit: "A16X_USA_OPEN.pit",
             multiCscContainer: "S166VTFNADZI2",
             compatibleCscs: ["TFN", "VZW", "CCT", "CHA", "XAA"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
         // SM-T500 (Galaxy Tab A7 10.4 Wi-Fi - Snapdragon 662)
         CombinationBuildProfile(
@@ -519,7 +519,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 12 (One UI 4.1)", defaultPit: "GTA4LWIFI_EUR_OPEN.pit",
             multiCscContainer: "T500OXM8CXG1",
             compatibleCscs: ["CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ", "TUR", "WWA", "WWB", "WWC", "WWD", "XAC", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
         CombinationBuildProfile(
             id: "SM-T500-B7", model: "SM-T500", binaryBit: 7,
@@ -527,7 +527,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 12 (One UI 4.1)", defaultPit: "GTA4LWIFI_EUR_OPEN.pit",
             multiCscContainer: "T500OXM7CXB1",
             compatibleCscs: ["CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ", "TUR", "WWA", "WWB", "WWC", "WWD", "XAC", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
         CombinationBuildProfile(
             id: "SM-T500-B6", model: "SM-T500", binaryBit: 6,
@@ -535,7 +535,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 11 (One UI 3.1)", defaultPit: "GTA4LWIFI_EUR_OPEN.pit",
             multiCscContainer: "T500OXM6CVJ2",
             compatibleCscs: ["CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ", "TUR", "XAC", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
         CombinationBuildProfile(
             id: "SM-T500-B5", model: "SM-T500", binaryBit: 5,
@@ -543,7 +543,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 11 (One UI 3.1)", defaultPit: "GTA4LWIFI_EUR_OPEN.pit",
             multiCscContainer: "T500OXM5BUJ1",
             compatibleCscs: ["CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ", "TUR", "XAC", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
         CombinationBuildProfile(
             id: "SM-T500-B4", model: "SM-T500", binaryBit: 4,
@@ -551,7 +551,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 10 (One UI 2.5)", defaultPit: "GTA4LWIFI_EUR_OPEN.pit",
             multiCscContainer: "T500OXM4AUH2",
             compatibleCscs: ["CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ", "TUR", "XAC", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
         CombinationBuildProfile(
             id: "SM-T500-B3", model: "SM-T500", binaryBit: 3,
@@ -559,7 +559,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 10 (One UI 2.5)", defaultPit: "GTA4LWIFI_EUR_OPEN.pit",
             multiCscContainer: "T500OXM3ATJ4",
             compatibleCscs: ["CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ", "TUR", "XAC", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
         CombinationBuildProfile(
             id: "SM-T500-B2", model: "SM-T500", binaryBit: 2,
@@ -567,7 +567,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 10 (One UI 2.5)", defaultPit: "GTA4LWIFI_EUR_OPEN.pit",
             multiCscContainer: "T500OXM2ATI3",
             compatibleCscs: ["CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ", "TUR", "XAC", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
         CombinationBuildProfile(
             id: "SM-T500-B1", model: "SM-T500", binaryBit: 1,
@@ -575,7 +575,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 10 (One UI 2.5)", defaultPit: "GTA4LWIFI_EUR_OPEN.pit",
             multiCscContainer: "T500OXM1ATF1",
             compatibleCscs: ["CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ", "TUR", "XAC", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-T505 (Galaxy Tab A7 10.4 LTE)
@@ -585,7 +585,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 12 (One UI 4.1)", defaultPit: "GTA4LLTE_EUR_OPEN.pit",
             multiCscContainer: "T505OXM8CXG1",
             compatibleCscs: ["CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ", "TUR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-X200 (Galaxy Tab A8 10.5 Wi-Fi)
@@ -595,7 +595,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 13 (One UI 5.0)", defaultPit: "X200_EUR_OPEN.pit",
             multiCscContainer: "X200OXM4CWD1",
             compatibleCscs: ["CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ", "TUR", "XAC", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-T220 (Galaxy Tab A7 Lite Wi-Fi)
@@ -605,7 +605,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.0)", defaultPit: "GMINIWIFI_EUR_OPEN.pit",
             multiCscContainer: "T220OXM6EXH2",
             compatibleCscs: ["CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ", "TUR", "XAC", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-S908B (Galaxy S22 Ultra International)
@@ -615,7 +615,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.1)", defaultPit: "B0Q_EUR_OPEN.pit",
             multiCscContainer: "S908BOXM9EXH7",
             compatibleCscs: ["EUX", "EUY", "BTU", "DBT", "ITV", "XEF", "TUR", "SER", "INS", "THL"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-G998U (Galaxy S21 Ultra USA)
@@ -625,7 +625,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.1)", defaultPit: "O1Q_USA_OPEN.pit",
             multiCscContainer: "G998UOYN9FXH2",
             compatibleCscs: ["XAA", "TMB", "VZW", "ATT", "USC", "CCT", "CHA", "TMK", "TFN"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-S928B (Galaxy S24 Ultra International)
@@ -635,7 +635,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.1.1)", defaultPit: "E3Q_EUR_OPEN.pit",
             multiCscContainer: "S928BOXM2AXH7",
             compatibleCscs: ["EUX", "EUY", "BTU", "DBT", "ITV", "XEF", "TUR", "SER", "INS", "THL"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-S918B (Galaxy S23 Ultra International)
@@ -645,7 +645,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.1)", defaultPit: "DM3Q_EUR_OPEN.pit",
             multiCscContainer: "S918BOXM3CXG8",
             compatibleCscs: ["EUX", "EUY", "BTU", "DBT", "ITV", "XEF", "TUR", "SER", "INS", "THL"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-N986U (Galaxy Note 20 Ultra 5G USA)
@@ -655,7 +655,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 13 (One UI 5.1)", defaultPit: "C2Q_USA_OPEN.pit",
             multiCscContainer: "N986UOYN5HXE1",
             compatibleCscs: ["XAA", "TMB", "VZW", "ATT", "USC", "CCT", "CHA"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-F946B (Galaxy Z Fold 5 International)
@@ -665,7 +665,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.1.1)", defaultPit: "Q5_EUR_OPEN.pit",
             multiCscContainer: "F946BOXM3CXG6",
             compatibleCscs: ["EUX", "EUY", "BTU", "DBT", "ITV", "XEF", "TUR", "SER", "INS"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-F731B (Galaxy Z Flip 5 International)
@@ -675,7 +675,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.1.1)", defaultPit: "B5_EUR_OPEN.pit",
             multiCscContainer: "F731BOXM3CXG6",
             compatibleCscs: ["EUX", "EUY", "BTU", "DBT", "ITV", "XEF", "TUR", "SER", "INS"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-A546B (Galaxy A54 5G International - Exynos 1380)
@@ -685,7 +685,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.1)", defaultPit: "A54X_EUR_OPEN.pit",
             multiCscContainer: "A546BOXM6CXG1",
             compatibleCscs: ["EUX", "EUY", "BTU", "DBT", "ITV", "XEF", "TUR", "SER", "INS", "THL"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-A536B (Galaxy A53 5G International - Exynos 1280)
@@ -695,7 +695,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.1)", defaultPit: "A53X_EUR_OPEN.pit",
             multiCscContainer: "A536BOXM8EXG1",
             compatibleCscs: ["EUX", "EUY", "BTU", "DBT", "ITV", "XEF", "TUR", "SER", "INS"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-A346B (Galaxy A34 5G - Dimensity 1080)
@@ -705,7 +705,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.1)", defaultPit: "A34X_EUR_OPEN.pit",
             multiCscContainer: "A346BOXM6CXG1",
             compatibleCscs: ["EUX", "EUY", "BTU", "DBT", "ITV", "XEF", "TUR", "SER", "INS"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-A155F (Galaxy A15 4G - Helio G99)
@@ -715,7 +715,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.0)", defaultPit: "A15X_EUR_OPEN.pit",
             multiCscContainer: "A155FOJM2BXG1",
             compatibleCscs: ["MID", "EGY", "KSA", "XSG", "AFR", "TUR", "PAK"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-A145F (Galaxy A14 4G - Exynos 850 / Helio G80)
@@ -725,7 +725,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.0)", defaultPit: "A14X_EUR_OPEN.pit",
             multiCscContainer: "A145FOJM5BXG1",
             compatibleCscs: ["MID", "EGY", "KSA", "XSG", "AFR", "TUR", "PAK"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-X710 (Galaxy Tab S9 Wi-Fi - Snapdragon 8 Gen 2)
@@ -735,7 +735,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.1)", defaultPit: "GTS9WIFI_EUR_OPEN.pit",
             multiCscContainer: "X710OXM2BXG1",
             compatibleCscs: ["EUX", "EUY", "BTU", "DBT", "ITV", "XEF", "TUR", "SER", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         ),
 
         // SM-X210 (Galaxy Tab A9+ Wi-Fi - Snapdragon 695)
@@ -745,7 +745,7 @@ struct FirmwareBuildFallbackMatrix {
             androidTarget: "Android 14 (One UI 6.0)", defaultPit: "GTA9PWIFI_EUR_OPEN.pit",
             multiCscContainer: "X210OXM2BXG1",
             compatibleCscs: ["EUX", "EUY", "BTU", "DBT", "ITV", "XEF", "TUR", "SER", "XAR"],
-            isFusedSafe: true
+            isFusedSafe: false
         )
     ]
 
@@ -777,7 +777,7 @@ struct FirmwareBuildFallbackMatrix {
                 defaultPit: nearest.defaultPit,
                 multiCscContainer: csc,
                 compatibleCscs: nearest.compatibleCscs,
-                isFusedSafe: true
+                isFusedSafe: false
             )
         }
 
@@ -796,7 +796,7 @@ struct FirmwareBuildFallbackMatrix {
             defaultPit: pit,
             multiCscContainer: csc,
             compatibleCscs: groupCscs,
-            isFusedSafe: true
+            isFusedSafe: false
         )
     }
 }
@@ -813,7 +813,7 @@ struct AutoMatchedBinaryBundle: Equatable {
     let pitPath: String?
     let extractedImagesDir: String?
     let matchedPartitionImages: [String: String] // Partition -> Path
-    let verifiedOpticsCscs: [String] // Extracted directly from optics.img or fallback registry
+    let verifiedOpticsCscs: [String] // Authenticated local optics evidence only; never catalog guesses.
     let bitMatchesDevice: Bool
     let modelMatchesDevice: Bool
     let isSynthesizedFallback: Bool
@@ -1342,14 +1342,8 @@ struct DiagnosticParser {
         let lock = keyValuePairs["LOCK_STATE"] ?? keyValuePairs["SIM_LOCK"] ?? parsedAt?.carrierLock ?? "Unknown"
         let runtime = keyValuePairs["SDP_STATE"] ?? keyValuePairs["RUNTIME"] ?? parsedAt?.sdpState ?? "Unknown"
 
-        let status: String
-        if lock.uppercased().contains("NONE") && bit >= 8 {
-            status = "CLEARED FOR SERVICE"
-        } else if bit > 0 && bit < 8 {
-            status = "HOLD — OLD BINARY BASELINE"
-        } else {
-            status = "HOLD — REVIEW REQUIRED"
-        }
+        // Telemetry alone cannot establish an anti-rollback decision or service clearance.
+        let status = bit > 0 ? "HOLD — OBSERVED BINARY; REVIEW REQUIRED" : "HOLD — BINARY UNVERIFIED"
         return (swRev, bit, carrier, lock, runtime, status)
     }
 }
@@ -2606,7 +2600,7 @@ final class ServicingEngine: ObservableObject {
         let parsed = DiagnosticParser.extractClearanceData(from: rawText, fallbackModem: samsungModemInfo)
         let model = samsungModemInfo?.model ?? matrixRows.first?.model ?? "Unknown"
         let serial = samsungModemInfo?.serialNumber ?? matrixRows.first?.serial ?? "Unknown"
-        let bitInt = parsed.securityBit > 0 ? parsed.securityBit : (autoMatchedBundle?.bootloaderBit ?? 8)
+        let bitInt = parsed.securityBit
         let csc = samsungModemInfo?.activeCsc ?? parsed.carrierCode
         let status = intakeClearanceReport?.clearanceStatus ?? parsed.antiRollbackStatus
 
@@ -2618,7 +2612,7 @@ final class ServicingEngine: ObservableObject {
 
         let payload = DecodedTelemetryPayload(
             model: model,
-            binary_version: String(bitInt),
+            binary_version: bitInt > 0 ? String(bitInt) : "Unknown",
             serial_number: serial,
             carrier_csc: csc,
             status: status
@@ -4603,7 +4597,7 @@ final class ServicingEngine: ObservableObject {
             let profile = FirmwareBuildFallbackMatrix.resolveFallback(model: model, deviceBit: bit ?? 0, currentPda: pda)
             let cscResolution = csc != nil ? CscFallbackRegistry.resolve(csc: csc!, containerHint: cscContainer) : nil
 
-            let bitDesc = bit != nil ? "Bootloader Binary \(bit!) (Rollback Safe)" : "Bootloader Bit Unverified"
+            let bitDesc = bit.map { "Observed Bootloader Binary \($0) — Review Required" } ?? "Bootloader Bit Unverified"
             let stockBuild = pda ?? profile.stockBuild
             let cscDesc = csc != nil ? "\(csc!) (\(cscResolution?.matchedProfile?.region ?? "Multi-CSC"))" : "CSC Unqueried"
             let pitDesc = profile.defaultPit.isEmpty ? "PIT Standby" : profile.defaultPit
@@ -4619,9 +4613,9 @@ final class ServicingEngine: ObservableObject {
                 carrierCscOrRegion: cscDesc,
                 partitionTableOrPit: pitDesc,
                 availableCscList: profile.compatibleCscs,
-                isAntiRollbackSafe: (bit ?? 0) <= profile.binaryBit,
+                isAntiRollbackSafe: false, // No independently authenticated candidate or anti-rollback policy evidence.
                 matchSummary: "\(model) · \(bitDesc) · Stock: \(stockBuild) · PIT: \(pitDesc)",
-                isFallbackSynthesized: autoMatchedBundle?.isSynthesizedFallback ?? true,
+                isFallbackSynthesized: true, // This universal summary is built from catalog planning metadata.
                 hardwareTestCode: samsungBrand?.hardwareTestCode ?? "*#0*#",
                 engineeringMenuCode: samsungBrand?.engineeringMenuCode ?? "*#9900#",
                 fastbootdSupported: false,
@@ -5685,13 +5679,16 @@ final class ServicingEngine: ObservableObject {
     }
 
     func autoDiscoverAndMatchBinaries() async {
+        // Invalidate previous discovery before reading a new target. Mapped files are hints, never an automatic write list.
+        autoMatchedBundle = nil
+        autoSelectedFlashItems = []
         guard activePlatform == .samsung else { return }
         guard let targetModel = samsungModemInfo?.model ?? (deviceProperties["ro.product.model"]?.contains("SM-") == true ? deviceProperties["ro.product.model"] : nil) ?? (universalMatch?.modelNumber.contains("SM-") == true ? universalMatch?.modelNumber : nil) ?? (selectedDevice?.name.contains("SM-") == true ? selectedDevice?.name : nil),
               !targetModel.isEmpty else {
             return
         }
-        let targetBuild = samsungModemInfo?.pdaVersion ?? deviceProperties["ro.build.display.id"] ?? (universalMatch?.stockFirmwareBuild.contains("S166") == true ? universalMatch?.stockFirmwareBuild : "") ?? ""
-        let deviceBit = Self.extractBootloaderBit(from: targetBuild) ?? 1
+        let targetBuild = samsungModemInfo?.pdaVersion ?? deviceProperties["ro.build.display.id"] ?? ""
+        let deviceBit = Self.extractBootloaderBit(from: targetBuild) ?? 0 // Unknown; only used to generate planning metadata below.
 
         let matched: AutoMatchedBinaryBundle? = await withCheckedContinuation { continuation in
             DispatchQueue.global(qos: .userInitiated).async {
@@ -5754,12 +5751,12 @@ final class ServicingEngine: ObservableObject {
                         blTarPath: nil,
                         apTarPath: nil,
                         cscTarPath: nil,
-                        pitPath: fallbackProfile.defaultPit,
+                        pitPath: nil,
                         extractedImagesDir: nil,
                         matchedPartitionImages: [:],
-                        verifiedOpticsCscs: fallbackProfile.compatibleCscs,
-                        bitMatchesDevice: fallbackProfile.binaryBit >= deviceBit,
-                        modelMatchesDevice: true,
+                        verifiedOpticsCscs: [],
+                        bitMatchesDevice: false,
+                        modelMatchesDevice: false,
                         isSynthesizedFallback: true,
                         combinationBuild: fallbackProfile.combinationBuild,
                         stockBuild: fallbackProfile.stockBuild,
@@ -5772,13 +5769,13 @@ final class ServicingEngine: ObservableObject {
 
                 // Parse build and bit from BL/AP/CSC filename
                 let sampleName = ((blPath ?? apPath ?? cscPath ?? "") as NSString).lastPathComponent
-                var detectedBuild = targetBuild
+                var detectedBuild = ""
                 if let regex = try? NSRegularExpression(pattern: "([A-Z0-9]{4}(?:XXS|XXU|OXM|OYN)[0-9A-Z]{5})"),
                    let m = regex.firstMatch(in: sampleName, range: NSRange(sampleName.startIndex..., in: sampleName)),
                    let r = Range(m.range(at: 1), in: sampleName) {
                     detectedBuild = String(sampleName[r])
                 }
-                let binaryBit = Self.extractBootloaderBit(from: detectedBuild) ?? deviceBit
+                let binaryBit = Self.extractBootloaderBit(from: detectedBuild) ?? 0
 
                 // Map extracted partition images if present
                 var partMap: [String: String] = [:]
@@ -5814,11 +5811,9 @@ final class ServicingEngine: ObservableObject {
                     }
                 }
 
-                // Extract authenticated CSC list directly from optics.img or fallback
-                var opticsCscs = fallbackProfile.compatibleCscs
-                if let opticsFile = partMap["OPTICS"], fm.fileExists(atPath: opticsFile) {
-                    opticsCscs = fallbackProfile.compatibleCscs
-                }
+                // Presence of an optics file and matching filenames do not authenticate contents.
+                // Keep local paths for inspection, but leave verification unset until an actual
+                // authenticated firmware/optics parser and exact-target binding are available.
 
                 let bundle = AutoMatchedBinaryBundle(
                     bundleDirectory: bestDir ?? imagesDir ?? defaultFwRoot,
@@ -5829,12 +5824,12 @@ final class ServicingEngine: ObservableObject {
                     blTarPath: blPath,
                     apTarPath: apPath,
                     cscTarPath: cscPath,
-                    pitPath: pitPath ?? fallbackProfile.defaultPit,
+                    pitPath: pitPath,
                     extractedImagesDir: imagesDir,
                     matchedPartitionImages: partMap,
-                    verifiedOpticsCscs: opticsCscs,
-                    bitMatchesDevice: binaryBit >= deviceBit,
-                    modelMatchesDevice: sampleName.contains(modelToken) || (imagesDir ?? "").contains(modelToken),
+                    verifiedOpticsCscs: [],
+                    bitMatchesDevice: false,
+                    modelMatchesDevice: false,
                     isSynthesizedFallback: false,
                     combinationBuild: fallbackProfile.combinationBuild,
                     stockBuild: detectedBuild,
@@ -5846,26 +5841,12 @@ final class ServicingEngine: ObservableObject {
         }
 
         autoMatchedBundle = matched
+        autoSelectedFlashItems = []
         if let bundle = matched {
-            let preferredOrder = ["BOOT", "RECOVERY", "OPTICS", "PRISM", "CACHE", "OMR", "SUPER", "VBMETA", "DTBO"]
             if bundle.isSynthesizedFallback {
-                autoSelectedFlashItems = []
-                log(.info, "Auto-Binary Matcher [FALLBACK MATRIX]: Identified target profile for \(bundle.model) (Bit \(bundle.bootloaderBit)). Local firmware files not staged.")
+                log(.warning, "Auto-Binary Matcher [PLANNING HINT ONLY]: Local firmware files not staged for \(bundle.model). Catalog metadata cannot establish model, bit, PIT, or optics verification.")
             } else {
-                var items: [PartitionFlashItem] = []
-                for key in preferredOrder {
-                    if let p = bundle.matchedPartitionImages[key] {
-                        items.append(PartitionFlashItem(
-                            enabled: ["OPTICS", "PRISM", "CACHE", "OMR"].contains(key),
-                            partitionName: key,
-                            filePath: p
-                        ))
-                    }
-                }
-                if !items.isEmpty {
-                    autoSelectedFlashItems = items
-                }
-                log(.success, "Auto-Binary Matcher: Matched \(bundle.model) · Build \(bundle.buildVersion) (Bit \(bundle.bootloaderBit) == Device Bit \(deviceBit) [OK]) · \(bundle.matchedPartitionImages.count) partition binaries · Optics CSCs: \(bundle.verifiedOpticsCscs.joined(separator: ", "))")
+                log(.warning, "Auto-Binary Matcher [LOCAL PATHS ONLY]: Found \(bundle.matchedPartitionImages.count) candidate partition paths for review. Firmware contents and target binding remain unverified; no files auto-loaded.")
             }
         }
     }
@@ -5877,7 +5858,7 @@ final class ServicingEngine: ObservableObject {
         defer { isBusy = false }
 
         let chainText = stages.joined(separator: " → ")
-        log(.info, "▶ Starting Autonomous 3-Stage CSC / Carrier Transition Pipeline: \(chainText)")
+        log(.info, "Preparing CSC / carrier transition review plan: \(chainText)")
 
         // Step 1: Refresh live hardware & run Background Auto-Binary Matcher
         await refreshDevicesAndTelemetry()
@@ -5894,7 +5875,7 @@ final class ServicingEngine: ObservableObject {
                 fwSummary = "\(rep.filename) (\(rep.detectedFormat), SHA256: \(rep.sha256.prefix(12))...)"
             }
         } else if let autoCsc = bundle?.cscTarPath {
-            fwSummary = "Auto-Matched: \((autoCsc as NSString).lastPathComponent) (Bit \(bundle?.bootloaderBit ?? 8))"
+            fwSummary = "Unverified local candidate: \((autoCsc as NSString).lastPathComponent)"
         }
 
         let isMultiCscContainer = cscPkg.uppercased().contains("OXM") || cscPkg.uppercased().contains("OYN") || cscPkg.uppercased().contains("OXA")
@@ -5945,24 +5926,11 @@ final class ServicingEngine: ObservableObject {
             let detail: String
             let status: String
 
-            let knownOxm = [
-                "CAC", "CAU", "CPW", "EUX", "EUY", "SEK", "SER", "SKZ",
-                "TUR", "WWA", "WWB", "WWC", "WWD", "XAC", "XAR"
-            ]
-            let opticsList = (bundle?.verifiedOpticsCscs.isEmpty == false) ? bundle!.verifiedOpticsCscs : knownOxm
-            let inOptics = opticsList.contains(cleanCode.uppercased())
-
+            // This loop prepares a plan, not a device transition. A static CSC catalog
+            // or an existing filename is never proof of authenticated optics content.
             if model.uppercased().hasPrefix("SM-") {
-                if let b = bundle, b.modelMatchesDevice && b.bitMatchesDevice && inOptics {
-                    status = "BINARY + OPTICS VERIFIED"
-                    detail = "Transition \(prevCode) → \(cleanCode) on \(model): Verified inside local optics.img (Bit \(b.bootloaderBit) == Device Bit \(b.bootloaderBit), PIT: \(((b.pitPath ?? "GTA4LWIFI") as NSString).lastPathComponent))."
-                } else if isMultiCscContainer || inOptics {
-                    status = inOptics ? "BINARY + OPTICS VERIFIED" : "MULTI-CSC PREFLIGHT"
-                    detail = "Transition \(prevCode) → \(cleanCode) on \(model) (\(cscPkg)): \(inOptics ? "Verified in official OXM optics container" : "Code requires supplementary carrier package")."
-                } else {
-                    status = "PREFLIGHT READY"
-                    detail = "Transition \(prevCode) → \(cleanCode) on \(model): Requires matching \(cleanCode) CSC package."
-                }
+                status = "REVIEW REQUIRED"
+                detail = "Planned transition \(prevCode) → \(cleanCode) on \(model) (\(cscPkg)): \(isMultiCscContainer ? "Multi-CSC container reported" : "Matching CSC package required"); local firmware and device-state verification still required."
             } else {
                 status = "AWAITING SM-MODEL"
                 detail = "Stage \(stageNum) (\(prevCode) → \(cleanCode)): Connect a verified Samsung SM-* target."
@@ -5992,12 +5960,12 @@ final class ServicingEngine: ObservableObject {
         )
         multiStageCscReport = report
 
-        log(.success, "✔ Completed 3-Stage CSC Pipeline (\(chainText)) for \(model) [SN: \(serial)].")
+        log(.info, "CSC review plan prepared (\(chainText)) for \(model) [SN: \(serial)]. No device transition was performed or verified.")
         recordJob(
             workflowId: "samsung.csc_multi_stage",
-            title: "Autonomous 3-Stage CSC Pipeline (\(chainText))",
+            title: "CSC transition review plan (\(chainText))",
             serial: serial,
-            verified: model.uppercased().hasPrefix("SM-"),
+            verified: false,
             summary: "Model: \(model) · Baseline CSC: \(currentCsc) · Stages: \(chainText) · Auto-Bin: \(bundle?.buildVersion ?? "None")",
             evidence: ["model:\(model)", "csc_pkg:\(cscPkg)", "stages:\(chainText)"]
         )
@@ -6859,8 +6827,8 @@ final class ServicingEngine: ObservableObject {
         let sdpOk = sdp.uppercased().contains("RUNTIME") || sdp.isEmpty
         checks.append(("Runtime / SDP State", sdpOk, "SDP(\(sdp.isEmpty ? "RUNTIME" : sdp))"))
 
-        let binMatchOk = autoMatchedBundle?.bitMatchesDevice ?? (bitInt >= 8)
-        checks.append(("Stock Firmware Binary Anti-Rollback", binMatchOk, "\(pda) (\(bit))"))
+        let binMatchOk = false // This discovery path has no authenticated candidate or rollback-policy evidence.
+        checks.append(("Stock Firmware Binary Anti-Rollback", binMatchOk, "\(pda) (\(bit)); review required — no authenticated firmware match"))
 
         let status = parsed.antiRollbackStatus
 
@@ -6890,7 +6858,7 @@ final class ServicingEngine: ObservableObject {
 
         if let report = intakeClearanceReport {
             let allPassed = report.checklist.allSatisfy { $0.1 }
-            log(.success, "✔ Customer Intake Clearance [\(report.clearanceStatus)] for \(report.deviceModel) (SN: \(report.serialNumber))")
+            log(allPassed ? .success : .warning, "Customer Intake Checklist [\(allPassed ? "Passed" : "Review Required")] for \(report.deviceModel) (SN: \(report.serialNumber))")
             recordJob(
                 workflowId: "intake.clearance_check",
                 title: "Customer Intake & Pre-Repair Clearance (\(report.deviceModel))",

@@ -66,13 +66,20 @@ test('finite lease never exceeds provider expiry',async()=>{
   const v=await authority(f=>f['/v1/licenses/validate'].license_key.expires_at=future).a.validateSeat(req);
   assert.equal(v.expiresAt,Math.floor(Date.parse(future)/1000));
 });
-function database({account=true,seat=true,rollbackFails=false,commitFails=false}={}){
+function database({account=true,seat=true,rollbackFails=false,commitFails=false,onCommit=()=>{}}={}){
   const calls=[];let released;
   const client={async query(sql,params){
     calls.push([sql,params]);
     if(sql.startsWith('SELECT user_id'))return {rows:account?[{user_id:'owner'}]:[]};
-    if(sql.startsWith('SELECT seat_id'))return {rows:seat?[{seat_id:'fixture-seat'}]:[]};
+    if(sql.startsWith('SELECT seat_id')){
+      // Model the explicitly limited bbw_app SELECT/INSERT grant in migration
+      // 0002; PostgreSQL enforces the actual privilege in the SQL contract test.
+      assert.doesNotMatch(sql,/\bFOR\s+(?:UPDATE|NO KEY UPDATE|SHARE|KEY SHARE)\b/i);
+      assert.deepEqual(params.slice(1),[10,40,50,req.instanceId,req.installationId]);
+      return {rows:seat?[{seat_id:'fixture-seat'}]:[]};
+    }
     if(sql==='COMMIT'&&commitFails)throw Error('commit connection lost');
+    if(sql==='COMMIT')onCommit();
     if(sql==='ROLLBACK'&&rollbackFails)throw Error('rollback failure');
     return {rows:[]};
   },release(error){released=error;}};
@@ -82,6 +89,7 @@ test('existing ledger account and exact seat bind before committed internal auth
   const d=database();const v=await authorizeExistingSeat(d.pool,authority().a,'owner',req);
   assert.equal(v.licenseId,'fixture-seat');assert.equal(v.edition,'pro');
   assert.equal(d.calls.at(-1)[0],'COMMIT');
+  assert.ok(d.calls.some(([q])=>q.startsWith('SELECT user_id')&&q.endsWith('FOR UPDATE')));
   assert.ok(d.calls.some(([q])=>q.includes('LICENSE_VERIFY')));
   assert.ok(!JSON.stringify(d.calls).includes(req.licenseKey));
 });
@@ -109,4 +117,32 @@ for (const value of ['2095-02-29T00:00:00Z','2096-02-30T00:00:00Z','2095-04-31T1
 test('valid leap date and fractional UTC expiry still authorize bounded claims', async () => {
   const v=await authority(f=>f['/v1/licenses/validate'].license_key.expires_at='2096-02-29T12:34:56.123456Z').a.validateSeat(req);
   assert.equal(v.expiresAt-v.issuedAt,2592000);
+});
+
+test('stale proof cannot touch the licensing ledger', async () => {
+  const d = database();
+  const a = authority().a;
+  const stale = Object.freeze({...await a.validateSeat(req), issuedAt: Math.floor(Date.now()/1000)-61});
+  await assert.rejects(authorizeExistingSeat(d.pool,{validateSeat:async()=>stale},'owner',req), /PROVIDER_PROOF_STALE/);
+  assert.equal(d.calls.length, 0);
+});
+
+test('malformed or non-integer timestamps cannot authorize a seat', async () => {
+  const d = database();
+  const valid = await authority().a.validateSeat(req);
+  for (const proof of [{...valid, issuedAt: Number.NaN}, {...valid, expiresAt: Infinity}, {...valid, issuedAt: valid.issuedAt - 0.5}]) {
+    await assert.rejects(authorizeExistingSeat(d.pool,{validateSeat:async()=>proof},'owner',req), /PROVIDER_PROOF_STALE/);
+    assert.equal(d.calls.length, 0);
+  }
+});
+
+test('a proof that becomes stale during a successful COMMIT cannot authorize issuance', async (t) => {
+  let now = 1_900_000_000_000;
+  t.mock.method(Date,'now',()=>now);
+  const d=database({onCommit:()=>{now+=61_000;}});
+  await assert.rejects(authorizeExistingSeat(d.pool,authority().a,'owner',req), /PROVIDER_PROOF_STALE/);
+  // A durable ledger operation may have committed, but no signed lease or authorization
+  // may be returned, and issuing ROLLBACK on the completed transaction would misreport it.
+  assert.equal(d.calls.at(-1)[0],'COMMIT');
+  assert.equal(d.released,undefined);
 });
