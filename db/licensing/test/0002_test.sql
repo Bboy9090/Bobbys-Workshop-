@@ -3,7 +3,7 @@
 \set ON_ERROR_STOP on
 BEGIN;
 SET LOCAL ROLE bbw_app;
-DO $$
+DO $seat_test$
 DECLARE
   first_user UUID;
   second_user UUID;
@@ -28,7 +28,7 @@ BEGIN
     provider_order_id,provider_instance_id,installation_id)
     VALUES(first_user,10,20,30,first_instance,repeat('1',32)) RETURNING seat_id INTO first_seat;
 
-  -- Exercise the application's idempotent insertion plus exact immutable seat lookup
+  -- Exercise idempotent application insertion plus exact immutable seat lookup
   -- under bbw_app rather than the database owner. No UPDATE privilege is needed.
   INSERT INTO commercial_provider_seats(user_id,provider_store_id,provider_license_id,
     provider_order_id,provider_instance_id,installation_id)
@@ -44,7 +44,7 @@ BEGIN
     VALUES(second_user,10,20,30,first_instance,repeat('1',32)) ON CONFLICT DO NOTHING;
   IF EXISTS (SELECT seat_id FROM commercial_provider_seats
       WHERE user_id=second_user AND provider_store_id=10 AND provider_license_id=20 AND provider_order_id=30
-      AND provider_instance_id=first_instance AND installation_id=repeat('1',32')) THEN
+      AND provider_instance_id=first_instance AND installation_id=repeat('1',32)) THEN
     RAISE EXCEPTION 'different user could look up the same binding as its own';
   END IF;
   BEGIN
@@ -85,6 +85,7 @@ BEGIN
      OR has_table_privilege('bbw_app','commercial_provider_seats','TRUNCATE') THEN
     RAISE EXCEPTION 'application can mutate existing provider bindings';
   END IF;
-END $$;
+END;
+$seat_test$;
 ROLLBACK;
 \echo PROVIDER_SEATS_TESTS_PASS

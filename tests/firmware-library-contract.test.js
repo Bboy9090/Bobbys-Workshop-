@@ -1231,7 +1231,7 @@ describe('Native Swift synthesized firmware fallback authority', () => {
     expect(local).not.toContain('var detectedBuild = targetBuild');
     expect(local).not.toContain('var opticsCscs = fallbackProfile.compatibleCscs');
     expect(scanner).toContain('autoMatchedBundle = nil');
-    expect(scanner.match(/autoSelectedFlashItems = [^\n]+/g)).toEqual([
+    expect(scanner.match(/autoSelectedFlashItems = [^\r\n]+/g)).toEqual([
       'autoSelectedFlashItems = []',
       'autoSelectedFlashItems = []',
     ]);
