@@ -29,4 +29,28 @@ for (const platform of ['windows', 'linux']) {
     assert.throws(() => requireMatchingExecutables(inventory.slice(0,1)), /does not match/);
     assert.throws(() => requireMatchingExecutables([inventory[0],inventory[1],inventory[1]]), /does not match/);
   });
+
+  test(platform + ' validates per-bundle patched executables independently', () => {
+    const kinds = platform === 'windows' ? ['msi', 'nsis'] : ['appimage', 'deb'];
+    const firstBuilt = fixture(platform);
+    const secondBuilt = Buffer.from(firstBuilt); secondBuilt[126] = 2;
+    const tampered = Buffer.from(firstBuilt); tampered[127] = 9;
+    const valid = [
+      {location:`build-${kinds[0]}`, ...inspectStandardExecutable(firstBuilt, revision, platform)},
+      {location:`build-${kinds[1]}`, ...inspectStandardExecutable(secondBuilt, revision, platform)},
+      {location:`${kinds[0]}-copy`, ...inspectStandardExecutable(firstBuilt, revision, platform)},
+      {location:`${kinds[1]}-copy`, ...inspectStandardExecutable(secondBuilt, revision, platform)},
+    ];
+    assert.doesNotThrow(() => requireMatchingExecutables(valid));
+    // Tampered copy fails
+    const badCopy = valid.slice();
+    badCopy[2] = {location:`${kinds[0]}-copy`, ...inspectStandardExecutable(tampered, revision, platform)};
+    assert.throws(() => requireMatchingExecutables(badCopy), /does not match/);
+    // Swapped bundle copy fails
+    const swapped = valid.slice();
+    swapped[2] = {location:`${kinds[0]}-copy`, ...inspectStandardExecutable(secondBuilt, revision, platform)};
+    assert.throws(() => requireMatchingExecutables(swapped), /does not match/);
+    // Missing pair fails
+    assert.throws(() => requireMatchingExecutables(valid.slice(0, 3)), /does not match/);
+  });
 }

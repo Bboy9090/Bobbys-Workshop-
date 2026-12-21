@@ -31,8 +31,23 @@ try {
     return {kind, path:files[0], sha256:digest(bytes), bytes:bytes.length};
   });
   requirePackageSet(platform, artifacts);
-  const built = join(root, 'src-tauri/target/release', platform === 'windows' ? 'bobfwtools.exe' : 'bobfwtools');
-  const executables = [{location:'build', ...inspectStandardExecutable(readFileSync(built), revision, platform)}];
+  const snapshotPaths = packageKinds[platform].map(kind => ({
+    kind,
+    path: join(root, 'src-tauri/target/release/bundle', kind, 'built-executable.bin'),
+  }));
+  const executables = snapshotPaths.every(item => existsSync(item.path))
+    ? snapshotPaths.map(item => ({
+        location: `build-${item.kind}`,
+        ...inspectStandardExecutable(readFileSync(item.path), revision, platform),
+      }))
+    : [{
+        location: 'build',
+        ...inspectStandardExecutable(
+          readFileSync(join(root, 'src-tauri/target/release', platform === 'windows' ? 'bobfwtools.exe' : 'bobfwtools')),
+          revision,
+          platform,
+        ),
+      }];
   const checks = [{capability:'Source-bound standard executable and x86_64 architecture',status:'PASS'}];
   let smoke;
   if (platform === 'windows') {

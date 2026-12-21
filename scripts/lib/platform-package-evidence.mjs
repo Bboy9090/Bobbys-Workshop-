@@ -38,11 +38,36 @@ export function requirePackageSet(platform, artifacts) {
 }
 
 export function requireMatchingExecutables(executables) {
-  const builds = executables.filter(item => item.location === 'build');
-  if (builds.length !== 1 || executables.length < 2 ||
+  if (!Array.isArray(executables) || executables.length < 2 ||
       new Set(executables.map(item => item.location)).size !== executables.length ||
-      !/^[a-f0-9]{64}$/.test(builds[0]?.sha256 ?? '') ||
-      executables.some(item => item.sha256 !== builds[0].sha256)) {
+      executables.some(item => !/^[a-f0-9]{64}$/.test(item?.sha256 ?? ''))) {
+    throw new Error('Packaged executable does not match exact built executable SHA-256');
+  }
+  const perBundleBuilds = executables.filter(item => typeof item.location === 'string' && item.location.startsWith('build-'));
+  if (perBundleBuilds.length > 0) {
+    const buildMap = new Map(perBundleBuilds.map(item => [item.location.slice('build-'.length), item.sha256]));
+    const copies = executables.filter(item => !(typeof item.location === 'string' && item.location.startsWith('build-')));
+    if (buildMap.size === 0 || copies.length !== buildMap.size) {
+      throw new Error('Packaged executable does not match exact built executable SHA-256');
+    }
+    const matchedKinds = new Set();
+    for (const copy of copies) {
+      if (typeof copy.location !== 'string' || !copy.location.endsWith('-copy')) {
+        throw new Error('Packaged executable does not match exact built executable SHA-256');
+      }
+      const kind = copy.location.slice(0, -'-copy'.length);
+      if (!buildMap.has(kind) || copy.sha256 !== buildMap.get(kind)) {
+        throw new Error('Packaged executable does not match exact built executable SHA-256');
+      }
+      matchedKinds.add(kind);
+    }
+    if (matchedKinds.size !== buildMap.size) {
+      throw new Error('Packaged executable does not match exact built executable SHA-256');
+    }
+    return;
+  }
+  const builds = executables.filter(item => item.location === 'build');
+  if (builds.length !== 1 || executables.some(item => item.sha256 !== builds[0].sha256)) {
     throw new Error('Packaged executable does not match exact built executable SHA-256');
   }
 }
