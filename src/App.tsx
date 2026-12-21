@@ -178,7 +178,7 @@ export default function App() {
   );
   const [studioLogs, setStudioLogs] = useState<StudioLogEntry[]>([]);
   const logSeq = useRef(0);
-  const refreshInFlight = useRef(false);
+  const refreshInFlight = useRef<AbortController | null>(null);
 
   const appendStudioLog = useCallback((level: StudioLogLevel, message: string) => {
     logSeq.current += 1;
@@ -195,6 +195,9 @@ export default function App() {
     }
 
     setRegisteredCommands(null);
+    refreshInFlight.current?.abort();
+    refreshInFlight.current = null;
+    setRefreshing(false);
     setManifestError(null);
     setHandshake(null);
     setNativeError(null);
@@ -462,10 +465,11 @@ export default function App() {
     };
   }, [selectedDiagnosticUsb, selectedDeviceActions]);
 
-  const refreshJobs = useCallback(async () => {
-    if (!nativeRuntime || !hasCommand('workflow_job_list')) return;
+  const refreshJobs = useCallback(async (signal?: AbortSignal) => {
+    if (signal?.aborted || !nativeRuntime || !hasCommand('workflow_job_list')) return;
     try {
-      setWorkflowJobs(await listWorkflowJobs());
+      const jobs = await listWorkflowJobs();
+      if (!signal?.aborted) setWorkflowJobs(jobs);
     } catch {
       // The job ledger should never make core transport refresh fail.
     }
@@ -483,7 +487,8 @@ export default function App() {
     setMtpPath((current) => current.length ? [] : current);
   }, []);
 
-  const readMtpFolder = useCallback(async (index: number, path: string[], targetId: string) => {
+  const readMtpFolder = useCallback(async (index: number, path: string[], targetId: string, signal?: AbortSignal) => {
+    if (signal?.aborted) return;
     setMtpFolderState('loading');
     setMtpFolderError(null);
     setMtpObjects([]);
@@ -491,10 +496,12 @@ export default function App() {
     setMtpPath((current) => current.length === path.length && current.every((segment, i) => segment === path[i]) ? current : path);
     try {
       const objects = await listMtpDirectory(index, path, targetId);
+      if (signal?.aborted) return;
       if (!Array.isArray(objects)) throw new Error('Native MTP directory response is invalid.');
       setMtpObjects(objects);
       setMtpFolderState('ready');
     } catch (error) {
+      if (signal?.aborted) return;
       setMtpObjects([]);
       setMtpFolderState('failed');
       setMtpFolderError(error instanceof Error ? error.message : String(error));
@@ -504,7 +511,9 @@ export default function App() {
   const refresh = useCallback(async () => {
     if (!nativeRuntime || transferBusy || refreshInFlight.current || mtpActionInFlight.current) return;
     if (!canRefreshWithManifest(nativeRuntime, registeredCommands)) return;
-    refreshInFlight.current = true;
+    const controller = new AbortController();
+    const signal = controller.signal;
+    refreshInFlight.current = controller;
     setRefreshing(true);
     setUsbScanState('scanning');
     setMtpObservation(hasCommand('mtp_status') ? 'scanning' : 'unavailable');
@@ -517,10 +526,12 @@ export default function App() {
 
     try {
       const hello = await frontendBackendHandshake();
+      if (signal.aborted) return;
       setHandshake(hello);
       if (hello?.status !== 'ready') throw new Error('Native desktop handshake is not ready.');
       if (hasCommand('bootforgeusb_scan')) {
         const devices = await getNativeUsbDevices();
+        if (signal.aborted) return;
         if (!Array.isArray(devices)) throw new Error('Native USB scan returned an invalid result.');
         setUsbDevices(devices);
         usbCompleted = true;
@@ -532,6 +543,7 @@ export default function App() {
 
       try {
         const recovery = hasCommand('bootforge_recovery_scan') ? await scanRecoveryCandidates() : [];
+        if (signal.aborted) return;
         setRecoveryCandidates(recovery);
         if (!selectedRecoveryUid && recovery.length) {
           setSelectedRecoveryUid(recovery[0].deviceUid);
@@ -547,6 +559,7 @@ export default function App() {
           setRecoveryCertificateReview(null);
         }
       } catch {
+        if (signal.aborted) return;
         setRecoveryCandidates([]);
         setSelectedRecoveryUid(null);
         setRecoveryArtifacts([]);
@@ -558,6 +571,7 @@ export default function App() {
       }
 
       const adb = hasCommand('adb_scan') ? await scanAdbDevices() : [];
+      if (signal.aborted) return;
       setAdbDevices(adb);
       const capabilityPairs = hasCommand('adb_mode_capabilities')
         ? await Promise.all(
@@ -572,12 +586,16 @@ export default function App() {
               }),
           )
         : [];
+      if (signal.aborted) return;
       setAdbModeCapabilities(
         Object.fromEntries(capabilityPairs.filter((item): item is readonly [string, AdbModeCapabilities] => item !== null)),
       );
       try {
-        setFastbootModeDevices(hasCommand('fastboot_mode_devices') ? await getFastbootModeDevices() : []);
+        const devices = hasCommand('fastboot_mode_devices') ? await getFastbootModeDevices() : [];
+        if (signal.aborted) return;
+        setFastbootModeDevices(devices);
       } catch {
+        if (signal.aborted) return;
         setFastbootModeDevices([]);
       }
       if (!adbSelectedSerial && adb.length) {
@@ -593,6 +611,7 @@ export default function App() {
       } else {
         try {
           mtpStatus = normalizeMtpObservation(await getMtpStatus(true));
+          if (signal.aborted) return;
           if (!mtpStatus) {
             invalidateMtpObservation('disconnected');
           } else {
@@ -607,6 +626,7 @@ export default function App() {
             setMtpObservation('connected');
           }
         } catch (error) {
+          if (signal.aborted) return;
           mtpStatus = null;
           invalidateMtpObservation('failed', error instanceof Error ? error.message : String(error));
         }
@@ -614,17 +634,21 @@ export default function App() {
       mtpCompleted = true;
 
       const matrix = hasCommand('workflow_capabilities') ? await getWorkflowCapabilities() : null;
+      if (signal.aborted) return;
       setCapabilities(matrix);
       if (hasCommand('workstation_readiness')) {
         try {
           const readiness = await getWorkstationReadiness();
+          if (signal.aborted) return;
           if (readiness) setWorkstation(readiness);
         } catch {
+          if (signal.aborted) return;
           // Keep last readiness snapshot if transient probe fails.
         }
       }
       try {
         const firmware = hasCommand('firmware_library_scan') ? await scanFirmwareLibrary() : null;
+        if (signal.aborted) return;
         const readyBundles = firmware?.bundles.filter((bundle) => bundle.planningReady) ?? [];
         setVerifiedFirmwareBundles(readyBundles);
         setSelectedVerifiedBundle((current) =>
@@ -633,20 +657,23 @@ export default function App() {
             : readyBundles[0]?.directory ?? '',
         );
       } catch {
+        if (signal.aborted) return;
         setVerifiedFirmwareBundles([]);
         setSelectedVerifiedBundle('');
       }
-      if (hasCommand('workflow_job_list')) await refreshJobs();
+      if (hasCommand('workflow_job_list')) await refreshJobs(signal);
+      if (signal.aborted) return;
 
       if (mtpStatus?.storages.length && hasCommand('mtp_list_directory')) {
         const resetFolder = mtpTargetChanged || storageIndex >= mtpStatus.storages.length;
-        await readMtpFolder(resetFolder ? 0 : storageIndex, resetFolder ? [] : mtpPath, mtpStatus.targetId);
+        await readMtpFolder(resetFolder ? 0 : storageIndex, resetFolder ? [] : mtpPath, mtpStatus.targetId, signal);
       } else {
         setMtpObjects([]);
         setMtpFolderState('unavailable');
         setMtpPath((current) => current.length ? [] : current);
       }
     } catch (error) {
+      if (signal.aborted) return;
       if (!usbCompleted) {
         setUsbDevices([]);
         setUsbScanState('failed');
@@ -660,8 +687,12 @@ export default function App() {
       }
       setNativeError(error instanceof Error ? error.message : String(error));
     } finally {
-      refreshInFlight.current = false;
-      setRefreshing(false);
+      // A superseded refresh may finish after a new one starts. It must not
+      // clear that new run's lock or publish its own stale state.
+      if (refreshInFlight.current === controller) {
+        refreshInFlight.current = null;
+        if (!signal.aborted) setRefreshing(false);
+      }
     }
   }, [storageIndex, mtpPath, transferBusy, adbSelectedSerial, selectedRecoveryUid, refreshJobs, hasCommand, nativeRuntime, registeredCommands, invalidateMtpObservation, readMtpFolder]);
 
@@ -1071,7 +1102,13 @@ export default function App() {
     const id = window.setInterval(() => {
       void latestRefresh.current();
     }, 5000);
-    return () => window.clearInterval(id);
+    return () => {
+      window.clearInterval(id);
+      // Stop scheduling additional IPC after the manifest is superseded or
+      // the component unmounts. Already-issued native calls may still finish.
+      refreshInFlight.current?.abort();
+      refreshInFlight.current = null;
+    };
   }, [nativeRuntime, registeredCommands]);
 
 
