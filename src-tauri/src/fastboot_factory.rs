@@ -325,4 +325,31 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn rejects_missing_factory_directory() {
+        let dir = std::env::temp_dir().join(format!("bobfw_fastboot_missing_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+
+        let manifest = parse_fastboot_factory_dir(&dir, false);
+        assert!(!manifest.valid);
+        assert!(manifest.steps.is_empty());
+        assert!(manifest.errors.iter().any(|e| e.contains("does not exist")));
+    }
+
+    #[test]
+    fn rejects_directory_without_flashable_images() {
+        let dir = std::env::temp_dir().join(format!("bobfw_fastboot_empty_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).expect("create temp dir");
+        fs::write(dir.join("android-info.txt"), "require board=panther\n").unwrap();
+        fs::write(dir.join("flash-all.sh"), b"#!/bin/sh\n").unwrap();
+
+        let manifest = parse_fastboot_factory_dir(&dir, true);
+        assert!(!manifest.valid);
+        assert!(manifest.steps.is_empty());
+        assert!(manifest.errors.iter().any(|e| e.contains("No flashable Fastboot images")));
+
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

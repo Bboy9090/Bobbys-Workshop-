@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "project": "BobFWTools",
+  "task": "Replace hardcoded offline-licence signing secret with per-install key",
+  "owner": "claude-code-session-01KujRCD8vvNiGdHijJmGd9c",
+  "timestamp": "2026-12-22T03:14:30Z",
+  "source": {
+    "repository": "Bboy9090/Bobbys-Workshop-",
+    "branch": "fix/licence-per-install-signing-key",
+    "revision": "b275266c8b97d698850494c799d6bc2acac4cadd"
+  },
+  "state": "implemented",
+  "blockers": [
+    "No CI run on this revision yet; test receipt not recorded",
+    "Not physically tested: licence logic is host-only",
+    "Secret remains in public git history; previously published signing material needs rotation"
+  ],
+  "dependencies": [],
+  "nextAction": "Open draft PR into main-tool-kit, then record a test receipt from its CI run",
+  "evidence": [
+    {
+      "kind": "implementation",
+      "executor": "claude-code-cloud-session local cargo test (121/121 bin tests, 4 licence tests), npm test (390/390), npm run bobfw:check, python3 scripts/zies_gate.py PASSED",
+      "revision": "b275266c8b97d698850494c799d6bc2acac4cadd",
+      "url": "https://github.com/Bboy9090/Bobbys-Workshop-/commit/b275266c8b97d698850494c799d6bc2acac4cadd",
+      "result": "pass"
+    }
+  ]
+}
