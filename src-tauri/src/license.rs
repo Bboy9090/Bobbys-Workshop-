@@ -1,13 +1,16 @@
 use hmac::{Hmac, Mac};
 use serde::{Deserialize, Serialize};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::PathBuf;
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 type HmacSha256 = Hmac<Sha256>;
 
-const CACHE_SIGNING_SECRET: &[u8] = b"bobfwtools-v5-offline-cache-guard-86NUJ8M3B8";
+/// File name of the per-install offline-cache signing key inside the app data folder.
+const SIGNING_KEY_FILE: &str = "signing.key";
+const SIGNING_KEY_BYTES: usize = 32;
 const OFFLINE_GRACE_SECONDS: u64 = 30 * 24 * 60 * 60;
 const DEFAULT_ACTIVATE_URL: &str = "https://api.lemonsqueezy.com/v1/licenses/activate";
 
@@ -46,6 +49,55 @@ fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
+fn hex_decode(text: &str) -> Option<Vec<u8>> {
+    if text.len() % 2 != 0 || !text.chars().all(|c| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    (0..text.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&text[i..i + 2], 16).ok())
+        .collect()
+}
+
+/// Loads this install's offline-cache signing key, creating it on first use.
+///
+/// The key is 32 random bytes (from the OS RNG via `uuid` v4) stored in `dir`.
+/// Nothing secret is compiled into the binary. A malformed key file is an error,
+/// never silently replaced, so a broken key cannot be used to forge a cache.
+pub fn load_or_create_signing_key(dir: &Path) -> Result<Vec<u8>, String> {
+    let path = dir.join(SIGNING_KEY_FILE);
+    if let Ok(existing) = fs::read_to_string(&path) {
+        return match hex_decode(existing.trim()) {
+            Some(key) if key.len() == SIGNING_KEY_BYTES => Ok(key),
+            _ => Err("Licence signing key file is malformed; refusing to use it.".to_string()),
+        };
+    }
+
+    fs::create_dir_all(dir).map_err(|e| format!("Cannot create licence folder: {e}"))?;
+    let mut key = Vec::with_capacity(SIGNING_KEY_BYTES);
+    key.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
+    key.extend_from_slice(uuid::Uuid::new_v4().as_bytes());
+
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    let mut file = options
+        .open(&path)
+        .map_err(|e| format!("Cannot create licence signing key: {e}"))?;
+    file.write_all(hex_encode(&key).as_bytes())
+        .map_err(|e| format!("Cannot write licence signing key: {e}"))?;
+    Ok(key)
+}
+
+fn signing_key() -> Result<Vec<u8>, String> {
+    let base = dirs::data_local_dir().ok_or_else(|| "Unable to locate local data directory".to_string())?;
+    load_or_create_signing_key(&base.join("com.bobbyblanco.bobfwtools"))
+}
+
 fn now_unix() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -53,18 +105,17 @@ fn now_unix() -> u64 {
         .unwrap_or(0)
 }
 
+/// Non-secret identifier for this machine: a SHA-256 of OS, arch and host name.
 fn compute_machine_id() -> String {
     let host = std::env::var("HOSTNAME")
         .or_else(|_| std::env::var("COMPUTERNAME"))
         .unwrap_or_else(|_| "unknown-bench".to_string());
     let raw = format!("{}:{}:{}", std::env::consts::OS, std::env::consts::ARCH, host);
-    let mut mac = HmacSha256::new_from_slice(CACHE_SIGNING_SECRET).expect("valid HMAC key");
-    mac.update(raw.as_bytes());
-    let digest = mac.finalize().into_bytes();
+    let digest = Sha256::digest(raw.as_bytes());
     hex_encode(&digest[..16])
 }
 
-fn sign_state(state: &LicenseState) -> String {
+fn sign_state(state: &LicenseState, key: &[u8]) -> String {
     let payload = format!(
         "{}|{}|{}|{}|{}|{}",
         state.active,
@@ -74,7 +125,7 @@ fn sign_state(state: &LicenseState) -> String {
         state.customer_email,
         state.verified_at_unix
     );
-    let mut mac = HmacSha256::new_from_slice(CACHE_SIGNING_SECRET).expect("valid HMAC key");
+    let mut mac = HmacSha256::new_from_slice(key).expect("HMAC accepts any key length");
     mac.update(payload.as_bytes());
     hex_encode(&mac.finalize().into_bytes())
 }
@@ -97,13 +148,15 @@ fn community_default() -> LicenseState {
         verified_at_unix: now_unix(),
         signature_hex: String::new(),
     };
-    state.signature_hex = sign_state(&state);
+    if let Ok(key) = signing_key() {
+        state.signature_hex = sign_state(&state, &key);
+    }
     state
 }
 
-pub fn validate_cached_state(cached: LicenseState, current_unix: u64) -> LicenseState {
+fn validate_cached_state(cached: LicenseState, current_unix: u64, key: &[u8]) -> LicenseState {
     let current_machine = compute_machine_id();
-    let expected_sig = sign_state(&cached);
+    let expected_sig = sign_state(&cached, key);
     let age = current_unix.saturating_sub(cached.verified_at_unix);
     if cached.active
         && cached.machine_id == current_machine
@@ -127,7 +180,10 @@ pub fn license_status() -> LicenseState {
     let Ok(cached) = serde_json::from_str::<LicenseState>(&raw) else {
         return community_default();
     };
-    validate_cached_state(cached, now_unix())
+    let Ok(key) = signing_key() else {
+        return community_default();
+    };
+    validate_cached_state(cached, now_unix(), &key)
 }
 
 #[tauri::command]
@@ -197,7 +253,8 @@ pub async fn license_activate(license_key: String) -> Result<LicenseState, Strin
         verified_at_unix: now_unix(),
         signature_hex: String::new(),
     };
-    state.signature_hex = sign_state(&state);
+    let key = signing_key()?;
+    state.signature_hex = sign_state(&state, &key);
 
     let path = cache_path()?;
     let json = serde_json::to_string_pretty(&state).map_err(|e| e.to_string())?;
@@ -217,10 +274,14 @@ pub fn license_deactivate() -> Result<LicenseState, String> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn validate_cached_state_accepts_valid_and_rejects_tampered_or_expired() {
-        let now = 1_750_000_000u64;
-        let mut valid = LicenseState {
+    fn temp_dir(label: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("bobfw_license_{}_{}", label, std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        dir
+    }
+
+    fn signed_state(key: &[u8], now: u64) -> LicenseState {
+        let mut state = LicenseState {
             active: true,
             tier: "bench_pro".to_string(),
             license_key_masked: "****-****-****-1234".to_string(),
@@ -230,19 +291,70 @@ mod tests {
             verified_at_unix: now,
             signature_hex: String::new(),
         };
-        valid.signature_hex = sign_state(&valid);
+        state.signature_hex = sign_state(&state, key);
+        state
+    }
 
-        let accepted = validate_cached_state(valid.clone(), now + 3600);
+    #[test]
+    fn validate_cached_state_accepts_valid_and_rejects_tampered_or_expired() {
+        let dir = temp_dir("validate");
+        let key = load_or_create_signing_key(&dir).expect("create key");
+        let now = 1_750_000_000u64;
+        let valid = signed_state(&key, now);
+
+        let accepted = validate_cached_state(valid.clone(), now + 3600, &key);
         assert!(accepted.active);
         assert_eq!(accepted.tier, "bench_pro");
 
         let mut tampered = valid.clone();
         tampered.tier = "shop_floor".to_string();
-        let rejected_tamper = validate_cached_state(tampered, now + 3600);
+        let rejected_tamper = validate_cached_state(tampered, now + 3600, &key);
         assert!(!rejected_tamper.active);
         assert_eq!(rejected_tamper.tier, "community");
 
-        let rejected_expired = validate_cached_state(valid, now + OFFLINE_GRACE_SECONDS + 1);
+        let rejected_expired = validate_cached_state(valid, now + OFFLINE_GRACE_SECONDS + 1, &key);
         assert!(!rejected_expired.active);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn cache_signed_by_one_install_is_rejected_by_another() {
+        let dir_a = temp_dir("install_a");
+        let dir_b = temp_dir("install_b");
+        let key_a = load_or_create_signing_key(&dir_a).expect("key a");
+        let key_b = load_or_create_signing_key(&dir_b).expect("key b");
+        assert_ne!(key_a, key_b, "each install must get its own random key");
+
+        let now = 1_750_000_000u64;
+        let from_a = signed_state(&key_a, now);
+        assert!(validate_cached_state(from_a.clone(), now, &key_a).active);
+        assert!(!validate_cached_state(from_a, now, &key_b).active);
+
+        let _ = fs::remove_dir_all(&dir_a);
+        let _ = fs::remove_dir_all(&dir_b);
+    }
+
+    #[test]
+    fn signing_key_is_persisted_and_reused() {
+        let dir = temp_dir("persist");
+        let first = load_or_create_signing_key(&dir).expect("first load");
+        let second = load_or_create_signing_key(&dir).expect("second load");
+        assert_eq!(first.len(), SIGNING_KEY_BYTES);
+        assert_eq!(first, second);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn malformed_signing_key_is_refused_not_replaced() {
+        let dir = temp_dir("malformed");
+        fs::create_dir_all(&dir).expect("create dir");
+        fs::write(dir.join(SIGNING_KEY_FILE), "not-a-valid-key").expect("write bad key");
+
+        assert!(load_or_create_signing_key(&dir).is_err());
+        assert_eq!(fs::read_to_string(dir.join(SIGNING_KEY_FILE)).unwrap(), "not-a-valid-key");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
