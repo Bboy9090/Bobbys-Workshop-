@@ -49,6 +49,14 @@ try {
     run('dpkg-deb',['--extract',deb,debRoot]);
     const executable = join(debRoot,'usr/bin/bobfwtools');
     executables.push({location:'deb-copy',...inspectStandardExecutable(readFileSync(executable),revision,platform)});
+    const appimageBundleDir = join(root, 'src-tauri/target/release/bundle/appimage');
+    const appDirs = readdirSync(appimageBundleDir).filter(name => name.endsWith('.AppDir'));
+    if (appDirs.length === 1) {
+      const stagedAppImageBin = join(appimageBundleDir, appDirs[0], 'usr/bin/bobfwtools');
+      if (existsSync(stagedAppImageBin)) {
+        executables.push({location:'appimage-staged',...inspectStandardExecutable(readFileSync(stagedAppImageBin),revision,platform)});
+      }
+    }
     const imageRoot = join(out,'appimage-copy');
     mkdirSync(imageRoot);
     const image = join(out, artifacts.find(a=>a.kind==='appimage').path);

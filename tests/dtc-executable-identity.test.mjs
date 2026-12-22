@@ -63,3 +63,44 @@ for (const platform of ['windows', 'linux']) {
     ]), /does not match/);
   });
 }
+
+test('linux accepts AppImage copy matching linuxdeploy-staged AppDir raw SHA-256 while rejecting tampering or omissions', () => {
+  const markerOffset = 128;
+  const built = Buffer.alloc(160);
+  fixture('linux').copy(built, 0);
+  Buffer.from('__TAURI_BUNDLE_TYPE_VAR_UNK', 'ascii').copy(built, markerOffset);
+
+  const deb = Buffer.from(built);
+  Buffer.from('__TAURI_BUNDLE_TYPE_VAR_DEB', 'ascii').copy(deb, markerOffset);
+
+  // Simulate linuxdeploy/patchelf modifying size/bytes inside *.AppDir/usr/bin/bobfwtools.
+  const appimageStagedBuf = Buffer.alloc(192);
+  fixture('linux').copy(appimageStagedBuf, 0);
+  Buffer.from('__TAURI_BUNDLE_TYPE_VAR_APP', 'ascii').copy(appimageStagedBuf, markerOffset);
+  appimageStagedBuf[191] = 0x5a;
+  const appimageCopyBuf = Buffer.from(appimageStagedBuf);
+
+  const build = {location: 'build', ...inspectStandardExecutable(built, revision, 'linux')};
+  const debCopy = {location: 'deb-copy', ...inspectStandardExecutable(deb, revision, 'linux')};
+  const appimageStaged = {location: 'appimage-staged', ...inspectStandardExecutable(appimageStagedBuf, revision, 'linux')};
+  const appimageCopy = {location: 'appimage-copy', ...inspectStandardExecutable(appimageCopyBuf, revision, 'linux')};
+
+  assert.notEqual(appimageStaged.normalizedSha256, build.normalizedSha256);
+  assert.doesNotThrow(() => requireMatchingExecutables([build, debCopy, appimageStaged, appimageCopy]));
+
+  // Tampering 1 byte in appimage-copy relative to appimage-staged must fail.
+  const tamperedAppImageBuf = Buffer.from(appimageCopyBuf);
+  tamperedAppImageBuf[191] = 0x5b;
+  const tamperedAppImage = {location: 'appimage-copy', ...inspectStandardExecutable(tamperedAppImageBuf, revision, 'linux')};
+  assert.throws(() => requireMatchingExecutables([build, debCopy, appimageStaged, tamperedAppImage]), /does not match/);
+
+  // Tampering 1 byte in deb-copy must still fail.
+  const tamperedDebBuf = Buffer.from(deb);
+  tamperedDebBuf[159] = 1;
+  const tamperedDeb = {location: 'deb-copy', ...inspectStandardExecutable(tamperedDebBuf, revision, 'linux')};
+  assert.throws(() => requireMatchingExecutables([build, tamperedDeb, appimageStaged, appimageCopy]), /does not match/);
+
+  // Omitting deb-copy or appimage-copy must fail.
+  assert.throws(() => requireMatchingExecutables([build, appimageStaged, appimageCopy]), /does not match/);
+  assert.throws(() => requireMatchingExecutables([build, debCopy, appimageStaged]), /does not match/);
+});

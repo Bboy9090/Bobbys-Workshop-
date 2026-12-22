@@ -70,18 +70,48 @@ export function requirePackageSet(platform, artifacts) {
 }
 
 export function requireMatchingExecutables(executables) {
-  const builds = Array.isArray(executables) ? executables.filter(item => item.location === 'build') : [];
+  const isHex64 = value => /^[a-f0-9]{64}$/.test(value ?? '');
+  const list = Array.isArray(executables) ? executables : [];
+  const builds = list.filter(item => item?.location === 'build');
   const expected = builds[0]?.normalizedSha256 ?? builds[0]?.sha256 ?? '';
-  if (builds.length !== 1 || executables.length < 2 ||
-      new Set(executables.map(item => item.location)).size !== executables.length ||
-      !/^[a-f0-9]{64}$/.test(expected) ||
-      executables.some(item => {
-        const actual = item?.normalizedSha256 ?? item?.sha256 ?? '';
-        return !/^[a-f0-9]{64}$/.test(actual) || actual !== expected;
-      })) {
+  const stagedAppImages = list.filter(item => item?.location === 'appimage-staged');
+  const fail = () => {
     const summary = Array.isArray(executables)
       ? executables.map(({location, bytes, sha256, normalizedSha256}) => ({location, bytes, sha256, normalizedSha256}))
       : executables;
     throw new Error('Packaged executable does not match exact built executable SHA-256: ' + JSON.stringify(summary));
+  };
+
+  if (!Array.isArray(executables) ||
+      builds.length !== 1 ||
+      list.length < 2 ||
+      new Set(list.map(item => item?.location)).size !== list.length ||
+      !isHex64(expected) ||
+      stagedAppImages.length > 1) {
+    fail();
+  }
+
+  if (stagedAppImages.length === 1) {
+    const appimageCopies = list.filter(item => item?.location === 'appimage-copy');
+    const stagedSha = stagedAppImages[0]?.sha256 ?? '';
+    const copySha = appimageCopies[0]?.sha256 ?? '';
+    if (appimageCopies.length !== 1 || !isHex64(stagedSha) || !isHex64(copySha) || copySha !== stagedSha) {
+      fail();
+    }
+    const others = list.filter(item => item?.location !== 'appimage-staged' && item?.location !== 'appimage-copy');
+    if (others.length < 2 || others.some(item => {
+      const actual = item?.normalizedSha256 ?? item?.sha256 ?? '';
+      return !isHex64(actual) || actual !== expected;
+    })) {
+      fail();
+    }
+    return;
+  }
+
+  if (list.some(item => {
+    const actual = item?.normalizedSha256 ?? item?.sha256 ?? '';
+    return !isHex64(actual) || actual !== expected;
+  })) {
+    fail();
   }
 }
