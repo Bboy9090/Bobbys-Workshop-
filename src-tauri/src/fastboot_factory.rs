@@ -183,6 +183,10 @@ pub fn parse_fastboot_factory_dir(dir: &Path, compute_hashes: bool) -> FastbootF
         } else if lower == "super_empty.img" {
             staged.push((30, FastbootFlashStage::SuperEmpty, "super".to_string(), path));
         } else if lower.starts_with("image-") && lower.ends_with(".zip") {
+            if nested_image_zip.is_some() {
+                errors.push("Multiple nested image archives; select an unambiguous factory bundle.".to_string());
+                continue;
+            }
             nested_image_zip = Some(path.to_string_lossy().to_string());
             staged.push((90, FastbootFlashStage::NestedArchive, "update_archive".to_string(), path));
         } else if lower.ends_with(".img") {
@@ -216,10 +220,16 @@ pub fn parse_fastboot_factory_dir(dir: &Path, compute_hashes: bool) -> FastbootF
                 }
             }
         } else {
-            let sz = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-            (sz, String::new())
+            match fs::metadata(&path) {
+                Ok(m) => (m.len(), String::new()),
+                Err(e) => { errors.push(format!("Metadata error for '{}': {e}", path.display())); continue; }
+            }
         };
 
+        if size_bytes == 0 {
+            errors.push(format!("Empty factory payload: '{file_name}'"));
+            continue;
+        }
         total_payload_bytes += size_bytes;
         steps.push(FastbootPartitionStep {
             order: idx + 1,
@@ -272,6 +282,22 @@ mod tests {
         assert_eq!(info.board.as_deref(), Some("cheetah"));
         assert_eq!(info.version_bootloader.as_deref(), Some("cloudripper-1.0"));
         assert_eq!(info.version_baseband.as_deref(), Some("g5300q"));
+    }
+
+    #[test]
+    fn rejects_empty_payload_and_ambiguous_nested_archives() {
+        let dir = std::env::temp_dir().join(format!("bobfw_fastboot_invalid_{}", uuid::Uuid::new_v4()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("boot.img"), b"").unwrap();
+        fs::write(dir.join("image-a.zip"), b"fixture").unwrap();
+        fs::write(dir.join("image-b.zip"), b"fixture").unwrap();
+        for hashes in [false, true] {
+            let manifest = parse_fastboot_factory_dir(&dir, hashes);
+            assert!(!manifest.valid);
+            assert!(manifest.errors.iter().any(|e| e.contains("Empty factory payload")));
+            assert!(manifest.errors.iter().any(|e| e.contains("Multiple nested image archives")));
+        }
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

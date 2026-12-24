@@ -8,6 +8,7 @@ CHECK_ONLY="${BOBFW_RELEASE_CHECK_ONLY:-0}"
 SKIP_BUILD="${BOBFW_SKIP_BUILD:-0}"
 fail(){ echo "BobFWTools local macOS release failed: $*" >&2; exit 1; }
 [[ "$LABEL" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]] || fail "release label must be 1-64 characters using letters, numbers, dot, underscore, or hyphen"
+[[ "$CHECK_ONLY" == "1" || "$SKIP_BUILD" == "0" ]] || fail "skipping the build is not permitted without independently verified source-bound artifact provenance"
 [[ "$(uname -s)" == "Darwin" ]] || fail "local release must run on macOS"
 command -v xcrun >/dev/null || fail "xcrun is unavailable"
 command -v security >/dev/null || fail "security tool is unavailable"
@@ -26,6 +27,9 @@ echo "profile=$PROFILE"
 echo "team_id=$TEAM_ID"
 echo "identity=$IDENTITY"
 [[ "$CHECK_ONLY" == "1" ]] && exit 0
+SOURCE_REVISION="$(bash scripts/verify-bobfwtools-release-source.sh)"
+readonly SOURCE_REVISION
+export BOBFWTOOLS_SOURCE_REVISION="$SOURCE_REVISION"
 if [[ "$SKIP_BUILD" != "1" ]]; then
   npm ci
   npm run verify:reality
@@ -33,15 +37,17 @@ if [[ "$SKIP_BUILD" != "1" ]]; then
   npm run build
   npm test
   npm run test:workflows
-  npm run tauri:build:macos:qualified:ci
+  npm run tauri:build:macos:ci
 fi
+bash scripts/verify-bobfwtools-release-source.sh "$SOURCE_REVISION" >/dev/null
 APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools.app"
 SIGNED="src-tauri/target/universal-apple-darwin/release/bundle/macos/BobFWTools-DeveloperID.app"
 OUT="${BOBFW_RELEASE_OUT:-$PWD/release-local/$LABEL}"
+[[ ! -e "$OUT" && ! -L "$OUT" ]] || fail "release output already exists; choose a new label or path"
 mkdir -p "$OUT"
 BOBFW_ENTITLEMENTS_PATH="src-tauri/entitlements.developer-id.plist" \
-BOBFW_EXPECT_QUALIFIED_FLASH="1" \
-  bash scripts/verify-bobfwtools-macos-release-preflight.sh "$APP" "$(git rev-parse HEAD)"
+BOBFW_EXPECT_QUALIFIED_FLASH="0" \
+  bash scripts/verify-bobfwtools-macos-release-preflight.sh "$APP" "$SOURCE_REVISION"
 BOBFW_DEVELOPER_IDENTITY="$IDENTITY" BOBFW_EXPECTED_TEAM_ID="$TEAM_ID" \
 BOBFW_ENTITLEMENTS_PATH="src-tauri/entitlements.developer-id.plist" \
   bash scripts/sign-bobfwtools-developer-id.sh "$APP" "$SIGNED"
@@ -60,7 +66,9 @@ xcrun stapler staple "$SIGNED"
 xcrun stapler validate "$SIGNED"
 spctl --assess --type execute --verbose=4 "$SIGNED"
 DMG="$OUT/BobFWTools-$LABEL-universal-macOS.dmg"
-hdiutil create -volname "BobFWTools" -srcfolder "$SIGNED" -ov -format UDZO "$DMG"
+hdiutil create -volname "BobFWTools" -srcfolder "$SIGNED" -format UDZO "$DMG"
+BOBFW_DEVELOPER_IDENTITY="$IDENTITY" BOBFW_EXPECTED_TEAM_ID="$TEAM_ID" \
+  bash scripts/sign-bobfwtools-developer-id-dmg.sh "$DMG"
 DMG_NOTARY="$OUT/DMG-NOTARIZATION.json"
 xcrun notarytool submit "$DMG" --keychain-profile "$PROFILE" --wait --output-format json > "$DMG_NOTARY"
 python3 - "$DMG_NOTARY" <<'PY'
@@ -75,7 +83,8 @@ xcrun stapler validate "$DMG"
 spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG"
 APP_ARCHIVE="$OUT/BobFWTools-$LABEL-universal-macOS.app.zip"
 ditto -c -k --keepParent "$SIGNED" "$APP_ARCHIVE"
-export BOBFWTOOLS_SOURCE_REVISION="$(git rev-parse HEAD)"
+bash scripts/verify-bobfwtools-release-source.sh "$SOURCE_REVISION" >/dev/null
+export BOBFWTOOLS_SOURCE_REVISION="$SOURCE_REVISION"
 export BOBFWTOOLS_RELEASE_LABEL="$LABEL"
 bash scripts/create-bobfwtools-release-receipt.sh "$SIGNED" "$DMG" "$APP_NOTARY" "$DMG_NOTARY" "$OUT/RELEASE-RECEIPT.json"
 (cd "$OUT" && shasum -a 256 *.dmg *.zip APP-NOTARIZATION.json DMG-NOTARIZATION.json RELEASE-RECEIPT.json > SHA256SUMS.txt)

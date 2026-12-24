@@ -3,7 +3,7 @@ import {copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSyn
 import {basename, join, resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
-import {inspectStandardExecutable, packageKinds, requirePackageSet} from './lib/platform-package-evidence.mjs';
+import {inspectStandardExecutable, packageKinds, requirePackageSet, requireMatchingExecutables} from './lib/platform-package-evidence.mjs';
 
 const [platform, output] = process.argv.slice(2);
 const revision = process.env.BOBFWTOOLS_SOURCE_REVISION;
@@ -49,6 +49,14 @@ try {
     run('dpkg-deb',['--extract',deb,debRoot]);
     const executable = join(debRoot,'usr/bin/bobfwtools');
     executables.push({location:'deb-copy',...inspectStandardExecutable(readFileSync(executable),revision,platform)});
+    const appimageBundleDir = join(root, 'src-tauri/target/release/bundle/appimage');
+    const appDirs = readdirSync(appimageBundleDir).filter(name => name.endsWith('.AppDir'));
+    if (appDirs.length === 1) {
+      const stagedAppImageBin = join(appimageBundleDir, appDirs[0], 'usr/bin/bobfwtools');
+      if (existsSync(stagedAppImageBin)) {
+        executables.push({location:'appimage-staged',...inspectStandardExecutable(readFileSync(stagedAppImageBin),revision,platform)});
+      }
+    }
     const imageRoot = join(out,'appimage-copy');
     mkdirSync(imageRoot);
     const image = join(out, artifacts.find(a=>a.kind==='appimage').path);
@@ -63,6 +71,8 @@ try {
     checks.push({capability:'Debian package extraction and executable provenance',status:'PASS'},
       {capability:'AppImage extraction and executable provenance',status:'PASS'});
   }
+  requireMatchingExecutables(executables);
+  checks.push({capability:'Packaged executable hashes match exact built executable',status:'PASS'});
   const nativeUiObserved = platform === 'windows' ? smoke?.nativeWebViewObserved === true : smoke?.nativeNavigationObserved === true;
   if (smoke?.status !== 'PASS' || smoke?.executionAuthorized !== false ||
       smoke?.noPhoneOnDisposableRunner !== true || !nativeUiObserved ||

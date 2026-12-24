@@ -842,8 +842,8 @@ struct ConnectionMatrixAndDoctorView: View {
                                 .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 2)
-                                .background(RoundedRectangle(cornerRadius: 4).fill(Color.green.opacity(0.18)))
-                                .foregroundColor(.green)
+                                .background(RoundedRectangle(cornerRadius: 4).fill((match.isAntiRollbackSafe ? Color.green : Color.orange).opacity(0.18)))
+                                .foregroundColor(match.isAntiRollbackSafe ? .green : .orange)
                         }
 
                         HStack(spacing: 14) {
@@ -875,7 +875,7 @@ struct ConnectionMatrixAndDoctorView: View {
                             }
                         }
 
-                        Text("Partition Table / PIT: \(match.partitionTableOrPit) · Match Status: \(match.isAntiRollbackSafe ? "Anti-Rollback Verified (Safe)" : "Review Required") [\(match.isFallbackSynthesized ? "Fallback Matrix Synthesized" : "Local Disk Mapped")]")
+                        Text("Partition Table / PIT: \(match.partitionTableOrPit) · Match Status: \(match.isAntiRollbackSafe ? "Anti-Rollback Verified (Safe)" : "Review Required") [\(match.isFallbackSynthesized ? "Fallback Matrix — Planning Hint Only" : "Local Disk Mapped — Review Required")]")
                             .font(.system(size: 10.5, design: .monospaced))
                             .foregroundColor(.secondary)
 
@@ -969,8 +969,8 @@ struct ConnectionMatrixAndDoctorView: View {
                                     .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 2)
-                                    .background(RoundedRectangle(cornerRadius: 4).fill(Color.green.opacity(0.2)))
-                                    .foregroundColor(.green)
+                                    .background(RoundedRectangle(cornerRadius: 4).fill((intake.checklist.allSatisfy { $0.1 } ? Color.green : Color.orange).opacity(0.2)))
+                                    .foregroundColor(intake.checklist.allSatisfy { $0.1 } ? .green : .orange)
                             }
                             Text("Carrier Lock: \(intake.carrierLockStatus) · Build/Bit: \(intake.bootloaderBit) · CSC: \(intake.regionCsc) · State: \(intake.runtimeState)")
                                 .font(.system(size: 11, design: .monospaced))
@@ -1166,7 +1166,7 @@ struct DeviceIntakeHubCard: View {
             let parsed = DiagnosticParser.extractClearanceData(from: info.rawResponse, fallbackModem: info)
             if parsed.securityBit > 0 { return parsed.securityBit }
         }
-        return engine.autoMatchedBundle?.bootloaderBit ?? 8
+        return 0 // No live evidence; do not substitute a suggested firmware binary.
     }
 
     private var serialNumberText: String {
@@ -1207,7 +1207,7 @@ struct DeviceIntakeHubCard: View {
     }
 
     private var isClearedForService: Bool {
-        clearanceBadgeText.contains("CLEARED")
+        engine.intakeClearanceReport?.checklist.allSatisfy { $0.1 } == true
     }
 
     var body: some View {
@@ -1259,7 +1259,7 @@ struct DeviceIntakeHubCard: View {
                             Text("SECURITY REVISION")
                                 .font(.system(size: 10, weight: .bold))
                                 .foregroundColor(.secondary)
-                            Text("Binary \(securityBitNumber)")
+                            Text(securityBitNumber > 0 ? "Observed Binary \(securityBitNumber)" : "Binary Unverified")
                                 .font(.system(size: 17, weight: .bold, design: .monospaced))
                                 .foregroundColor(.blue)
                         }

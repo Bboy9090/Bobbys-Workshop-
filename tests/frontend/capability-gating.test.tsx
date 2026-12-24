@@ -65,6 +65,7 @@ type BackendOptions = {
   commands?: string[];
   rejectManifest?: boolean;
   deferManifest?: boolean;
+  deferCommand?: string;
   adbDevices?: unknown[];
   usbDevices?: unknown[];
   mtpStatus?: unknown;
@@ -76,6 +77,7 @@ function installBackend(options: BackendOptions = {}) {
   const commands = options.commands ?? COMMANDS.common;
   const calls: Array<{ command: string; args: unknown }> = [];
   let resolveManifest: ((value: string[]) => void) | null = null;
+  let resolveCommand: ((value: unknown) => void) | null = null;
 
   mocks.invoke.mockImplementation((command: string, args?: unknown) => {
     calls.push({ command, args });
@@ -95,6 +97,11 @@ function installBackend(options: BackendOptions = {}) {
 
     if (command === 'mtp_status' && options.rejectMtpStatus) {
       return Promise.reject(new Error('MTP discovery failed in test'));
+    }
+    if (command === options.deferCommand) {
+      return new Promise((resolve) => {
+        resolveCommand = resolve;
+      });
     }
 
     const response = (() => {
@@ -136,6 +143,7 @@ function installBackend(options: BackendOptions = {}) {
     calls,
     commands,
     resolveManifest: (value = commands) => resolveManifest?.(value),
+    resolveCommand: (value: unknown) => resolveCommand?.(value),
   };
 }
 
@@ -178,6 +186,17 @@ describe('capability manifest integration', () => {
     backend.resolveManifest();
     await waitFor(() => expect(called(backend.calls, 'frontend_backend_handshake')).toBe(true));
     await waitFor(() => expect(called(backend.calls, 'adb_scan')).toBe(true));
+  });
+
+  it('does not schedule more native IPC when an in-flight scan settles after unmount', async () => {
+    const backend = installBackend({ deferCommand: 'adb_scan' });
+    const { unmount } = render(<App />);
+    await waitFor(() => expect(called(backend.calls, 'adb_scan')).toBe(true));
+    unmount();
+    const completedCalls = backend.calls.map(({ command }) => command);
+    await act(async () => { backend.resolveCommand([]); });
+    expect(backend.calls.map(({ command }) => command)).toEqual(completedCalls);
+    expect(called(backend.calls, 'workflow_job_list')).toBe(false);
   });
 
   it('fails closed when the manifest query rejects', async () => {

@@ -1199,20 +1199,90 @@ describe('Diagnostic readiness is distinct from write readiness', () => {
 
 
 describe('Native Swift synthesized firmware fallback authority', () => {
-  it('keeps synthesized Samsung fallback metadata planning-only and fail-closed', () => {
-    const engine = read('Sources/ServicingEngine.swift');
-    const ui = read('Sources/MainViews.swift');
+  const engine = read('Sources/ServicingEngine.swift');
+  const ui = read('Sources/MainViews.swift');
+  const section = (start, end) => {
+    const a = engine.indexOf(start);
+    const b = engine.indexOf(end, a + start.length);
+    expect(a >= 0 && b > a).toBe(true);
+    return engine.slice(a, b);
+  };
 
-    expect(engine).toContain('if bundle.isSynthesizedFallback');
-    expect(engine).toContain('autoSelectedFlashItems = []');
-    expect(engine).toContain('Auto-Binary Matcher [FALLBACK MATRIX]');
-    expect(engine).toContain('Local firmware files not staged');
-    expect(engine).toContain('isSynthesizedFallback: false');
-    expect(engine).toContain('bitMatchesDevice: binaryBit >= deviceBit');
-    expect(engine).toContain('modelMatchesDevice: sampleName.contains(modelToken)');
+  it('keeps the catalog and synthesized bundle planning-only', () => {
+    const catalog = section('struct FirmwareBuildFallbackMatrix', 'struct AutoMatchedBinaryBundle');
+    const fallback = section('if blPath == nil && apPath == nil && cscPath == nil && imagesDir == nil', '// Parse build and bit');
+    expect(catalog).not.toContain('isFusedSafe: true');
+    expect(fallback).toContain('isSynthesizedFallback: true');
+    expect(fallback).toContain('bitMatchesDevice: false');
+    expect(fallback).toContain('modelMatchesDevice: false');
+    expect(fallback).toContain('verifiedOpticsCscs: []');
+    expect(fallback).toContain('pitPath: nil');
+    expect(fallback).toContain('matchedPartitionImages: [:]');
+  });
 
-    expect(ui).toContain('Fallback Matrix Synthesized');
-    expect(ui).toContain('Review Required');
-    expect(ui).toContain('Local Disk Mapped');
+  it('does not grant verification or auto-load paths from filenames or a static optics registry', () => {
+    const local = section('// Parse build and bit', '// MARK: - Autonomous Multi-Stage');
+    const scanner = section('func autoDiscoverAndMatchBinaries()', '// MARK: - Autonomous Multi-Stage');
+    expect(local).toContain('isSynthesizedFallback: false');
+    expect(local).toContain('bitMatchesDevice: false');
+    expect(local).toContain('modelMatchesDevice: false');
+    expect(local).toContain('verifiedOpticsCscs: []');
+    expect(local).toContain('pitPath: pitPath');
+    expect(local).not.toContain('var detectedBuild = targetBuild');
+    expect(local).not.toContain('var opticsCscs = fallbackProfile.compatibleCscs');
+    expect(scanner).toContain('autoMatchedBundle = nil');
+    expect(scanner.match(/autoSelectedFlashItems = [^\r\n]+/g)).toEqual([
+      'autoSelectedFlashItems = []',
+      'autoSelectedFlashItems = []',
+    ]);
+    expect(local).toContain('Auto-Binary Matcher [PLANNING HINT ONLY]');
+    expect(local).toContain('Auto-Binary Matcher [LOCAL PATHS ONLY]');
+    expect(local).not.toContain('log(.success');
+  });
+
+  it('does not record a verified CSC transition from a plan or SM-* prefix', () => {
+    const plan = section('func runMultiStageCscPipeline(', 'func qualifySingleCscChange(');
+    expect(plan).toContain('status = "REVIEW REQUIRED"');
+    expect(plan).toContain('No device transition was performed or verified.');
+    expect(plan).not.toContain('BINARY + OPTICS VERIFIED');
+    expect(plan).not.toContain('verified: model.uppercased().hasPrefix');
+    expect(plan).not.toContain('log(.success');
+    expect(plan).toContain('verified: false');
+  });
+
+  it('does not infer service clearance or a live binary from suggested firmware metadata', () => {
+    const samsungSummary = section('if isSamsungTarget {', '} else if hasApple {');
+    const parser = section('static func extractClearanceData(', '// MARK: - Cryptographic Intake Logger');
+    const ledger = section('func autoCommitCurrentTelemetryToLedger(', 'func encryptAndRecordCustomerIntake(');
+    const intake = section('func synthesizeIntakeReportFromCurrentTelemetry()', 'func runCustomerIntakeClearance()');
+    expect(samsungSummary).toContain('isAntiRollbackSafe: false');
+    expect(samsungSummary).not.toContain('(Rollback Safe)');
+    expect(parser).not.toContain('CLEARED FOR SERVICE');
+    expect(parser).toContain('HOLD — OBSERVED BINARY; REVIEW REQUIRED');
+    expect(ledger).toContain('let bitInt = parsed.securityBit');
+    expect(ledger).toContain('binary_version: bitInt > 0 ? String(bitInt) : "Unknown"');
+    expect(intake).toContain('let binMatchOk = false');
+    expect(intake).not.toContain('bitInt >= 8');
+    expect(ui).toContain('Fallback Matrix — Planning Hint Only');
+    expect(ui).toContain('Local Disk Mapped — Review Required');
+    expect(ui).toContain('Binary Unverified');
+    expect(ui).not.toContain('return engine.autoMatchedBundle?.bootloaderBit ?? 8');
+    expect(ui).not.toContain('clearanceBadgeText.contains("CLEARED")');
+  });
+
+  it('keeps owner-private and qualified installer outputs out of public CI artifacts', () => {
+    const core = read('.github/workflows/bobfwtools-macos.yml');
+    const native = read('.github/workflows/bobfwtools-swift-studio.yml');
+    const guard = 'if: github.event.repository.private == true';
+    const qualifiedUpload = core.slice(core.indexOf('- name: Upload qualified BobFWTools app artifact'));
+    const ownerUpload = native.slice(native.indexOf('- name: Upload Owner Private macOS Archive'));
+    expect(qualifiedUpload).toContain(guard);
+    expect(ownerUpload).toContain(guard);
+    expect(core).toContain('name: Build qualified universal BobFWTools.app');
+    expect(core).toContain('name: Verify qualified universal app bundle');
+    expect(native).toContain('name: Build BobFWTools Studio owner candidate only');
+    expect(native).toContain('name: Verify Universal 2 Binary Slices and Bundle Integrity');
+    const publicUpload = core.slice(core.indexOf('- name: Upload BobFWTools app artifact'), core.indexOf('- name: Build qualified universal BobFWTools.app'));
+    expect(publicUpload).not.toContain(guard);
   });
 });

@@ -2,7 +2,7 @@ name: Licensing PostgreSQL Qualification
 
 on:
   pull_request:
-    branches: [ "feat/bobfwtools-macos-foundation" ]
+    branches: [ "feat/bobfwtools-macos-foundation", "main-tool-kit" ]
     paths:
       - 'db/licensing/**'
       - 'server/licensing/**'
@@ -45,12 +45,24 @@ jobs:
       PGDATABASE: bbw_license_test
     steps:
       - uses: actions/checkout@v7
-      - name: Apply licensing migration
-        run: psql -v ON_ERROR_STOP=1 -f db/licensing/0001_licensing_hardening.sql
+      - name: Apply licensing migrations in order
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f db/licensing/0001_licensing_hardening.sql
+          psql -v ON_ERROR_STOP=1 -f db/licensing/0002_provider_seats.sql
       - name: Run licensing SQL contract tests
-        run: psql -v ON_ERROR_STOP=1 -f db/licensing/test/0001_test.sql | tee licensing-postgres-test.log
-      - name: Require migration test receipt
-        run: grep -q MIGRATION_TESTS_PASS licensing-postgres-test.log
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql -v ON_ERROR_STOP=1 -f db/licensing/test/0001_test.sql | tee licensing-postgres-test.log
+          psql -v ON_ERROR_STOP=1 -f db/licensing/test/0002_test.sql | tee licensing-provider-seats-test.log
+      - name: Require both migration test receipts
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -Fxq MIGRATION_TESTS_PASS licensing-postgres-test.log
+          grep -Fxq PROVIDER_SEATS_TESTS_PASS licensing-provider-seats-test.log
 
   node-transactions:
     runs-on: ubuntu-latest

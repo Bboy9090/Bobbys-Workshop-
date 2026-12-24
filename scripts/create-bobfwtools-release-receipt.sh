@@ -29,19 +29,14 @@ PLIST="$APP_PATH/Contents/Info.plist"
 [[ -f "$BIN" ]] || fail "BobFWTools executable is missing"
 [[ -f "$PLIST" ]] || fail "Info.plist is missing"
 
-python3 - "$BIN" "$SOURCE_REVISION" "$APP_NOTARY_JSON" "$DMG_NOTARY_JSON" <<'PY'
+python3 scripts/verify-bobfwtools-public-executable.py "$BIN" "$SOURCE_REVISION"
+python3 - "$APP_NOTARY_JSON" "$DMG_NOTARY_JSON" <<'PYTHON'
 import json, pathlib, sys
-binary = pathlib.Path(sys.argv[1]).read_bytes()
-if sys.argv[2].encode() not in binary:
-    raise SystemExit("Release executable does not contain the expected source SHA")
-for marker in (b"bootforge_qualified_fastboot_devices", b"issue-qualified-flash-grant"):
-    if marker in binary:
-        raise SystemExit("Public release contains a qualified destructive executor marker")
-for path in sys.argv[3:]:
+for path in sys.argv[1:]:
     receipt = json.loads(pathlib.Path(path).read_text())
     if receipt.get("status") != "Accepted" or not isinstance(receipt.get("id"), str) or not receipt["id"].strip():
         raise SystemExit("Notarization is not accepted with a nonempty submission id")
-PY
+PYTHON
 
 codesign --verify --strict "$DMG_PATH" >/dev/null 2>&1 || fail "DMG codesign verification failed"
 codesign --verify --deep --strict "$APP_PATH" >/dev/null 2>&1 || fail "codesign verification failed"

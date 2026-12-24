@@ -172,6 +172,17 @@ fn parse_tar_entries(file: &mut File, tar_payload_bytes: u64) -> Result<Vec<TarE
             break;
         }
 
+        let stored = std::str::from_utf8(&header[148..156])
+            .map_err(|_| "Invalid TAR checksum field".to_string())?
+            .trim_matches(|c: char| c == '\0' || c.is_ascii_whitespace());
+        let expected = u32::from_str_radix(stored, 8)
+            .map_err(|_| "Invalid TAR checksum field".to_string())?;
+        let actual: u32 = header.iter().enumerate()
+            .map(|(i, &b)| if (148..156).contains(&i) { 32 } else { u32::from(b) })
+            .sum();
+        if expected != actual {
+            return Err(format!("TAR header checksum mismatch at offset {offset}"));
+        }
         let raw_name = &header[0..100];
         let name_end = raw_name.iter().position(|&b| b == 0).unwrap_or(100);
         let name = String::from_utf8_lossy(&raw_name[..name_end]).trim().to_string();
@@ -256,7 +267,7 @@ pub fn inspect_samsung_slot_file(path: &Path, verify_md5: bool) -> Result<Samsun
             file_name: file_name.clone(),
             total_size_bytes,
             has_md5_footer: false,
-            md5_verified: true,
+            md5_verified: false,
             expected_md5: None,
             computed_md5: None,
             tar_payload_bytes: total_size_bytes,
@@ -275,6 +286,9 @@ pub fn inspect_samsung_slot_file(path: &Path, verify_md5: bool) -> Result<Samsun
 
     let (tar_payload_bytes, expected_md5) = locate_md5_footer(&mut file, total_size_bytes)?;
     let has_md5_footer = expected_md5.is_some();
+    if file_name.to_ascii_lowercase().ends_with(".tar.md5") && !has_md5_footer {
+        return Err(format!("Missing or malformed MD5 footer in '{file_name}'"));
+    }
 
     let (computed_md5, md5_verified) = if verify_md5 {
         if let Some(ref expected) = expected_md5 {
@@ -285,7 +299,7 @@ pub fn inspect_samsung_slot_file(path: &Path, verify_md5: bool) -> Result<Samsun
             (None, false)
         }
     } else {
-        (None, !has_md5_footer)
+        (None, false)
     };
 
     let entries = parse_tar_entries(&mut file, tar_payload_bytes)?;
@@ -537,6 +551,20 @@ mod tests {
         assert!(ap_pkg.entries[0].is_lz4);
         assert!(ap_pkg.entries[1].is_sparse_ext4);
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn rejects_bad_tar_header_and_missing_md5_footer() {
+        let dir = temp_fixture_dir("malformed_header_and_footer");
+        let missing = write_tar_md5_fixture(&dir, "AP_S918U1UEU2BWK4.tar.md5", &[("boot.img", b"sample")], false);
+        assert!(inspect_samsung_slot_file(&missing, true).is_err());
+        let plain = write_tar_md5_fixture(&dir, "AP_S918U1UEU2BWK4.tar", &[("boot.img", b"sample")], false);
+        assert!(!inspect_samsung_slot_file(&plain, false).unwrap().md5_verified);
+        let mut bytes = fs::read(&plain).unwrap();
+        bytes[0] ^= 1;
+        fs::write(&plain, bytes).unwrap();
+        assert!(inspect_samsung_slot_file(&plain, false).unwrap_err().contains("checksum mismatch"));
         let _ = fs::remove_dir_all(&dir);
     }
 

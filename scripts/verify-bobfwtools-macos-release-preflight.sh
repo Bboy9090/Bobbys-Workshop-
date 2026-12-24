@@ -38,19 +38,12 @@ PY
 ARCHS="$(lipo -archs "$BIN")"
 [[ " $ARCHS " == *" x86_64 "* && " $ARCHS " == *" arm64 "* ]]   || fail "release executable must contain both x86_64 and arm64"
 
-if [[ "$EXPECT_QUALIFIED" != "1" ]]; then
-  if strings "$BIN" | grep -Fq "bootforge_qualified_fastboot_devices"; then
-    fail "normal release unexpectedly contains the qualified destructive executor"
-  fi
+case "$EXPECT_QUALIFIED" in
+  0) python3 scripts/verify-bobfwtools-public-executable.py "$BIN" "$EXPECTED_SOURCE_SHA" ;;
+  1) ;; # Existing separately controlled qualification lane, never a public receipt.
+  *) fail "invalid qualified-flash expectation" ;;
+esac
 
-  if strings "$BIN" | grep -Fq "issue-qualified-flash-grant"; then
-    fail "normal release unexpectedly contains qualified-flash grant issuance"
-  fi
-fi
-
-# The normal non-qualified application does not claim an embedded source-SHA
-# binding. Source provenance is recorded in the workflow release receipt
-# instead of pretending the executable contains evidence it does not.
 DETAILS="$(codesign -dv --verbose=4 "$APP_PATH" 2>&1 || true)"
 if printf '%s\n' "$DETAILS" | grep -q '^Authority='; then
   fail "pre-sign release bundle unexpectedly has an identity-backed signature"

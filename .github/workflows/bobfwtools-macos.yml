@@ -118,6 +118,8 @@ jobs:
           strings "$BIN" | grep -F "bootforge_qualified_fastboot_devices"
 
       - name: Upload qualified BobFWTools app artifact
+        # Keep compile/verification in ordinary CI; confidential artifacts require a private repository.
+        if: github.event.repository.private == true
         uses: actions/upload-artifact@v7
         with:
           name: BobFWTools-universal-macOS-qualified-unsigned
